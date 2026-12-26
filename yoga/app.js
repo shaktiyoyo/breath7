@@ -26,7 +26,9 @@ function clean(raw) {
   const d = obj(raw.draft);
   return {
     answers, letters,
-    custom: strs(raw.custom), draft: { ...session(d), id: Number.isFinite(d.id) ? d.id : null },
+    custom: strs(raw.custom), draft: { ...session(d), ask: typeof d.ask === 'string' ? d.ask : '', id: Number.isFinite(d.id) ? d.id : null },
+    asks: arr(raw.asks).filter(a => a && Number.isFinite(a.id) && typeof a.text === 'string').map(a => ({ id: a.id, week: WEEKS[a.week - 1] ? a.week : 1, text: a.text,
+      log: Number.isFinite(a.log) ? a.log : null, done: a.done === true, reply: typeof a.reply === 'string' ? a.reply : '' })),
     logs: arr(raw.logs).filter(l => l && Number.isFinite(l.id)).map(l => { const s = session(l); return { ...s, id: l.id, kind: s.kind || 'self', week: s.week || 1, date: s.date || iso(new Date(l.id)) }; }),
     sits: arr(raw.sits).filter(s => s && Number.isFinite(s.id) && s.min > 0).map(s => ({ id: s.id, min: Number(s.min) })),
     min: MINS.includes(raw.min) ? raw.min : MINS[0],
@@ -126,6 +128,7 @@ const pages = {
       ${inBreak() ? `<section><h2>${BREAK.title}</h2><p>${BREAK.text}</p><div class="sutra"><q>${BREAK.sutra}</q><cite>${BREAK.ref}</cite></div></section>` : ''}
       ${open ? `<article class="sutra"><q>${w.sutra}</q><cite>${w.ref}<br><i lang="sa-Latn">${w.sans}</i></cite></article>
       ${weekPractice(w)}
+      ${askPart(w)}
       <section><h2>帶著這句經文，看看自己</h2><p>${w.ask}</p>
       <div class="btns"><button type="button" class="btn line" data-go="write">${S.answers[w.n] ? '繼續書寫' : '開始書寫'}</button><button type="button" class="btn line" data-go="write" data-open="letters">${w.letter ? `寫第 ${w.n} 封信給自己` : '重讀寫給自己的信'}</button></div></section>`
       : `<div class="sutra"><q>這張智慧卡，會在 ${md(d)} 為妳打開。</q></div><section><p class="soft">在那之前，隨時都可以靜靜坐一會兒。</p><div class="btns"><button type="button" class="btn line" data-go="sit">去靜坐</button></div></section>`}
@@ -149,8 +152,9 @@ const pages = {
       <form class="add" id="addform"><input type="text" id="addmove" maxlength="30" aria-label="加入動作名稱" placeholder="加入我練習的動作" enterkeyhint="done"><button>加入</button></form></section>
       ${feelings('after', '練習後，我感覺')}
       <section><h2><label for="note">練習心得</label></h2><textarea id="note" placeholder="今天，身體想對我說的話">${esc(d.note)}</textarea></section>
+      <section><h2><label for="ask">想問宥妤的問題</label></h2><p class="small soft">沒有問題可以空著。寫下的問題會收在「本週」頁，方便妳貼到課程群組。</p><textarea id="ask" style="min-height:96px" placeholder="例如：做橋式的時候，我的下背有點緊，可以怎麼調整？">${esc(d.ask)}</textarea></section>
       <div class="btns"><button type="button" class="btn" data-savelog>${d.id ? '存好修改' : '收進我的紀錄'}</button>${d.id ? '<button type="button" class="link" data-cancel>不改了</button>' : ''}</div>
-      <p class="small soft" style="margin-top:18px">若感到不適，請停下來休息。練習上的問題，歡迎在課程群組留言，宥妤會在上課時回覆。</p></div>`;
+      <p class="small soft" style="margin-top:18px">若感到不適，請停下來休息。</p></div>`;
   },
 
   write() {
@@ -189,6 +193,23 @@ const pages = {
       </section></div>`;
   },
 };
+
+/* ---------- 我的提問：只有這裡的文字會被複製到群組 ---------- */
+let askEdit = null;
+const justDone = new Set(); // 剛標記已解答的先留在畫面上，才能寫下回答
+// 這一週的提問，加上前幾週還沒得到回答的
+const askList = n => S.asks.filter(a => a.week === n || a.week < n && (!a.done || justDone.has(a.id))).sort((a, b) => a.week - b.week || a.id - b.id);
+const askText = n => { const open = askList(n).filter(a => !a.done);
+  return `我的練習提問\n${open.map((a, i) => `${i + 1}. （第 ${a.week} 週）${a.text}`).join('\n')}`; };
+function askPart(w) {
+  const list = askList(w.n), e = S.asks.find(a => a.id === askEdit);
+  return `<section id="asks"><h2>我的提問</h2><p class="soft">練習中的疑問先記在這裡，貼到課程群組，宥妤會在上課時回覆。</p>
+    ${list.map(a => `<article class="ask"><p>${esc(a.text)}</p><p class="small soft">第 ${a.week} 週${a.done ? '　已解答' : ''}</p>
+      ${a.done ? `<label class="lab" for="r-${a.id}">宥妤的回答</label><textarea id="r-${a.id}" data-reply="${a.id}" placeholder="把聽到的提醒記下來">${esc(a.reply)}</textarea>` : ''}
+      <div class="acts"><button type="button" class="link" data-askdone="${a.id}">${a.done ? '還想再問' : '標記已解答'}</button><button type="button" class="link" data-askedit="${a.id}">修改</button><button type="button" class="link" data-askdel="${a.id}">刪除</button></div></article>`).join('')}
+    <form id="askform"><textarea id="newask" style="min-height:96px" aria-label="${e ? '修改提問' : '新增提問'}" placeholder="寫下一個問題">${e ? esc(e.text) : ''}</textarea><div class="btns"><button class="btn line">${e ? '存好修改' : '加入提問'}</button>
+    ${list.some(a => !a.done) ? '<button type="button" class="btn" data-askcopy>複製提問，貼到群組</button>' : ''}</div></form><textarea id="askbox" readonly hidden aria-label="要複製的提問"></textarea></section>`;
+}
 
 const DEAR = '親愛的自己：';
 const written = () => WEEKS.filter(w => w.letter && S.letters[w.n]?.trim());
@@ -324,13 +345,13 @@ function asText() {
   const out = ['荷爾蒙瑜伽　我的練習紀錄', ''];
   WEEKS.forEach(w => S.answers[w.n] && out.push(`【第 ${w.n} 週　${w.theme}】`, `${w.sutra}${w.ref}`, w.ask, S.answers[w.n], ''));
   written().forEach(w => out.push(`【第 ${w.n} 封信　${w.theme}】`, DEAR, w.letter, S.letters[w.n], ''));
+  S.asks.forEach(a => out.push(`【第 ${a.week} 週的提問】`, a.text, a.reply && '宥妤的回答：' + a.reply, ''));
   [...S.logs].sort(byDate).forEach(l => out.push(`${dayText(l.date)}　第 ${l.week} 週　${KINDNAME[l.kind]}`, l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
   const m = S.sits.reduce((a, s) => a + s.min, 0); if (m) out.push(`靜坐共 ${m} 分鐘`);
   return out.filter((x, i) => x || out[i - 1]).join('\n');
 }
-async function copy(kind) {
-  const t = kind === 'text' ? asText() : JSON.stringify(S), box = $('#copybox');
-  try { await navigator.clipboard.writeText(t); toast('已複製，可以貼到備忘錄收好'); }
+async function copy(t, box, done) {
+  try { await navigator.clipboard.writeText(t); toast(done); }
   catch (e) { box.hidden = false; box.value = t; box.focus(); box.select(); toast('請長按選取，再複製'); }
 }
 async function file() {
@@ -347,7 +368,7 @@ function restore(text) {
   const byId = (x, y) => [...new Map([...y, ...x].map(i => [i.id, i])).values()].sort((p, q) => p.id - q.id);
   WEEKS.forEach(w => { const t = both(S.answers[w.n], b.answers[w.n]); if (t) S.answers[w.n] = t; const l = both(S.letters[w.n], b.letters[w.n]); if (l) S.letters[w.n] = l; });
   S.custom = [...new Set([...S.custom, ...b.custom])];
-  S.logs = byId(S.logs, b.logs); S.sits = byId(S.sits, b.sits);
+  S.logs = byId(S.logs, b.logs); S.sits = byId(S.sits, b.sits); S.asks = byId(S.asks, b.asks);
   if (save()) { render(true); toast('紀錄都回來了'); }
 }
 
@@ -356,10 +377,11 @@ const flip = (a, v) => { const i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i,
 const redraw = f => { const y = scrollY; render(); scrollTo(0, y); $(f)?.focus({ preventScroll: true }); };
 const press = (b, on) => b.setAttribute('aria-pressed', on);
 const hasContent = d => !!(d.moves.length || feelText(d.before) || feelText(d.after) || d.note.trim());
-const newDraft = () => { S.draft = { ...session(), id: null }; };
+const newDraft = () => { S.draft = { ...session(), ask: '', id: null }; };
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-week]'); if (!b) return;
   const D = b.dataset;
+  if (D.go || D.sel) askEdit = null;
   if (D.go) { if (D.go === 'practice' && !S.draft.id && !hasContent(S.draft)) newDraft(); go(D.go); if (D.open) { const el = $('#' + D.open); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); } }
   else if (D.sel) { sel = +D.sel; redraw(`[data-sel="${sel}"]`); }
   else if (D.week) { sel = +D.week; go('week'); }
@@ -371,11 +393,15 @@ document.addEventListener('click', e => {
   else if (D.rm) { S.custom = S.custom.filter(x => x !== D.rm); S.draft.moves = S.draft.moves.filter(x => x !== D.rm); save(); render(); }
   else if ('savelog' in D) saveLog();
   else if ('cancel' in D) { sel = S.draft.week || sel; newDraft(); save(); go('week'); }
-  else if (D.edit) { const l = S.logs.find(x => x.id === +D.edit); S.draft = { ...session(JSON.parse(JSON.stringify(l))), id: l.id }; save(); go('practice'); }
+  else if (D.edit) { const l = S.logs.find(x => x.id === +D.edit); S.draft = { ...session(JSON.parse(JSON.stringify(l))), ask: S.asks.find(a => a.log === l.id)?.text || '', id: l.id }; save(); go('practice'); }
   else if (D.del) { if (D.sure) { S.logs = S.logs.filter(x => x.id !== +D.del); if (S.draft.id === +D.del) newDraft(); save(); const y = scrollY; render(); scrollTo(0, y); toast('已刪除'); } else { D.sure = 1; b.textContent = '確定刪除'; } }
   else if (D.min) { S.min = +D.min; save(); drawSit(); }
   else if (D.t) { sit[D.t](); drawSit(); }
-  else if (D.copy) copy(D.copy);
+  else if (D.copy) copy(D.copy === 'text' ? asText() : JSON.stringify(S), $('#copybox'), '已複製，可以貼到備忘錄收好');
+  else if ('askcopy' in D) copy(askText(sel), $('#askbox'), '已複製，可以貼到課程群組');
+  else if (D.askdone) { const a = S.asks.find(x => x.id === +D.askdone); a.done = !a.done; justDone.add(a.id); save(); redraw(a.done ? `#r-${a.id}` : `[data-askdone="${a.id}"]`); }
+  else if (D.askedit) { askEdit = +D.askedit; redraw('#newask'); $('#newask').scrollIntoView({ block: 'center' }); }
+  else if (D.askdel) { if (D.sure) { S.asks = S.asks.filter(x => x.id !== +D.askdel); askEdit = null; save(); redraw('#newask'); toast('已刪除'); } else { D.sure = 1; b.textContent = '確定刪除'; } }
   else if ('file' in D) file();
   else if ('pick' in D) $('#file').click();
   else if ('restore' in D) restore($('#paste').value);
@@ -383,20 +409,31 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { const g = e.target.closest?.('g[data-week]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sel = +g.dataset.week; go('week'); } });
 function saveLog() {
   const d = S.draft;
+  const text = d.ask.trim(), addAsk = (week, log) => S.asks.push({ id: Date.now() + 1, week, text, log, done: false, reply: '' });
+  if (!hasContent(d) && text && !d.id) { sel = draftInfo().week; addAsk(sel, null); newDraft(); if (save()) { go('week'); $('#asks').scrollIntoView(); toast('問題收好了'); } return; }
   if (!hasContent(d)) return toast('先點一個感受，或寫一句話');
-  const { id, ...rest } = { ...d, ...draftInfo() }, old = S.logs.find(l => l.id === id);
-  if (old) Object.assign(old, rest); else S.logs.push({ ...rest, id: Date.now() });
+  const { id, ask, ...rest } = { ...d, ...draftInfo() }, old = S.logs.find(l => l.id === id);
+  const logId = old ? id : Date.now(), linked = S.asks.find(a => a.log === logId);
+  if (old) Object.assign(old, rest); else S.logs.push({ ...rest, id: logId });
+  if (linked && text) Object.assign(linked, { text, week: rest.week }); else if (linked) S.asks = S.asks.filter(a => a !== linked); else if (text) addAsk(rest.week, logId);
   newDraft(); sel = rest.week;
   if (save()) { const lv = level(sel); go('week'); toast(old ? '改好了' : lv === 3 && weekLogs(sel).extra.length ? '收好了，謝謝妳又多陪了自己一次' : lv ? `收好了。${LEVELS[lv]}` : '收好了，謝謝妳陪伴自己'); }
 }
 document.addEventListener('submit', e => {
-  e.preventDefault(); const v = $('#addmove').value.trim(); if (!v) return;
+  e.preventDefault();
+  if (e.target.id === 'askform') {
+    const text = $('#newask').value.trim(), a = S.asks.find(x => x.id === askEdit); if (!text) return toast('先寫下一個問題');
+    if (a) a.text = text; else S.asks.push({ id: Date.now(), week: sel, text, log: null, done: false, reply: '' });
+    askEdit = null; if (save()) { redraw('[data-askcopy]'); toast('問題收好了'); }
+    return;
+  }
+  const v = $('#addmove').value.trim(); if (!v) return;
   if (!S.custom.includes(v)) S.custom.push(v); if (!S.draft.moves.includes(v)) S.draft.moves.push(v);
   save(); const y = scrollY; render(); scrollTo(0, y);
 });
 document.addEventListener('input', e => {
   const { id, value } = e.target;
-  if (id === 'note') S.draft.note = value; else if (id === 'answer') S.answers[sel] = value; else if (id === 'letter') S.letters[sel] = value; else return;
+  if (id === 'note') S.draft.note = value; else if (id === 'ask') S.draft.ask = value; else if (e.target.dataset.reply) S.asks.find(a => a.id === +e.target.dataset.reply).reply = value; else if (id === 'answer') S.answers[sel] = value; else if (id === 'letter') S.letters[sel] = value; else return;
   if (save()) { const s = $(id === 'letter' ? '#saved2' : '#saved'); if (s) s.textContent = '已存在妳的手機裡'; }
 });
 document.addEventListener('change', e => {
