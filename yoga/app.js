@@ -16,13 +16,16 @@ const session = v => { v = obj(v); return { moves: strs(v.moves), before: feel(v
   kind: KINDNAME[v.kind] ? v.kind : null, week: WEEKS[v.week - 1] ? v.week : null, date: /^\d{4}-\d\d-\d\d$/.test(v.date) ? v.date : null }; };
 function clean(raw) {
   raw = obj(raw);
-  const answers = {};
+  const answers = {}, letters = {};
   for (const w of WEEKS) {
     const a = obj(raw.answers)[w.n]; if (typeof a === 'string') answers[w.n] = a;
+    const l = obj(raw.letters)[w.n]; if (typeof l === 'string' && w.letter) letters[w.n] = l;
   }
+  // 舊版只有一封信，放進第 1 週
+  if (typeof raw.letter === 'string' && raw.letter && !letters[1]) letters[1] = raw.letter;
   const d = obj(raw.draft);
   return {
-    answers, letter: typeof raw.letter === 'string' ? raw.letter : '',
+    answers, letters,
     custom: strs(raw.custom), draft: { ...session(d), id: Number.isFinite(d.id) ? d.id : null },
     logs: arr(raw.logs).filter(l => l && Number.isFinite(l.id)).map(l => { const s = session(l); return { ...s, id: l.id, kind: s.kind || 'self', week: s.week || 1, date: s.date || iso(new Date(l.id)) }; }),
     sits: arr(raw.sits).filter(s => s && Number.isFinite(s.id) && s.min > 0).map(s => ({ id: s.id, min: Number(s.min) })),
@@ -124,7 +127,7 @@ const pages = {
       ${open ? `<article class="sutra"><q>${w.sutra}</q><cite>${w.ref}<br><i lang="sa-Latn">${w.sans}</i></cite></article>
       ${weekPractice(w)}
       <section><h2>帶著這句經文，看看自己</h2><p>${w.ask}</p>
-      <div class="btns"><button type="button" class="btn line" data-go="write">${S.answers[w.n] ? '繼續書寫' : '開始書寫'}</button></div></section>`
+      <div class="btns"><button type="button" class="btn line" data-go="write">${S.answers[w.n] ? '繼續書寫' : '開始書寫'}</button><button type="button" class="btn line" data-go="write" data-open="letters">${w.letter ? `寫第 ${w.n} 封信給自己` : '重讀寫給自己的信'}</button></div></section>`
       : `<div class="sutra"><q>這張智慧卡，會在 ${md(d)} 為妳打開。</q></div><section><p class="soft">在那之前，隨時都可以靜靜坐一會兒。</p><div class="btns"><button type="button" class="btn line" data-go="sit">去靜坐</button></div></section>`}
       </div>`;
   },
@@ -157,8 +160,7 @@ const pages = {
       <div class="pad"><section><p class="soft small">第 ${w.n} 週　${w.theme}</p>
       ${open ? `<blockquote><q>${w.sutra}</q><cite>${w.ref}</cite></blockquote><p><label for="answer">${w.ask}</label></p><textarea id="answer" style="min-height:220px" placeholder="慢慢寫，不急">${esc(S.answers[w.n])}</textarea><p class="saved small soft" id="saved"></p>`
       : `<h2>這一週的提問，會在 ${md(day(w.date))} 打開。</h2>`}</section>
-      <section class="letter"><h2><label for="letter">寫給自己的信</label></h2><p>在第一週寫下。最後一堂課的線上女人圈，我們會一起重讀。</p>
-      <textarea id="letter" placeholder="親愛的自己：">${esc(S.letter)}</textarea><p class="saved small soft" id="saved2"></p></section></div>`;
+      ${open ? letterPart(w) : ''}</div>`;
   },
 
   sit() {
@@ -178,7 +180,7 @@ const pages = {
       <section><h2>我的足跡</h2>${all.length ? all.map(logItem).join('') : '<p class="soft">第一次練習之後，足跡會出現在這裡。</p>'}</section>
       <section><h2>保存與說明</h2>
       <details id="install"><summary>加到手機主畫面</summary><div class="small"><b>iPhone</b><ol><li>用 Safari 開啟這一頁</li><li>點「分享」圖示</li><li>選「加入主畫面」</li></ol><b>Android</b><ol><li>用 Chrome 開啟這一頁</li><li>點右上角的選單</li><li>選「加到主畫面」</li></ol><p>加好之後，請都從主畫面的圖示打開。</p></div></details>
-      <details><summary>備份我的紀錄</summary><div><p class="small">紀錄只存在這支手機裡，只有妳自己看得到。換手機或清除瀏覽資料之前，請先備份。</p>
+      <details id="backup"><summary>備份我的紀錄</summary><div><p class="small">紀錄只存在這支手機裡，只有妳自己看得到。換手機或清除瀏覽資料之前，請先備份。</p>
       <div class="btns">${PREVIEW ? '' : '<button type="button" class="btn line" data-file>存成備份檔</button>'}<button type="button" class="btn line" data-copy="backup">複製備份碼</button><button type="button" class="btn line" data-copy="text">複製成文字，自己收藏</button></div><textarea id="copybox" readonly hidden aria-label="要複製的內容"></textarea></div></details>
       <details><summary>從備份找回紀錄</summary><div><p class="small">選擇備份檔，或貼上備份碼。這支手機上原有的紀錄會保留，並加入備份裡的內容。</p>
       <div class="btns"><button type="button" class="btn line" data-pick>選擇備份檔</button></div><input type="file" id="file" accept=".json,application/json" hidden>
@@ -188,6 +190,17 @@ const pages = {
   },
 };
 
+const DEAR = '親愛的自己：';
+const written = () => WEEKS.filter(w => w.letter && S.letters[w.n]?.trim());
+function letterPart(w) {
+  const backup = '<button type="button" class="link" data-go="garden" data-open="backup">備份我的紀錄</button>';
+  if (w.letter) return `<section class="letter" id="letters"><h2><label for="letter">第 ${w.n} 封信</label></h2><p>寫給自己，幾行就好。第八週的女人圈，我們會一起重讀。</p>
+    <p class="dear">${DEAR}<br>${w.letter}</p><textarea id="letter" placeholder="想說的話">${esc(S.letters[w.n])}</textarea><p class="saved small soft" id="saved2"></p></section>
+    ${w.n === 7 ? `<div class="note small">下週就是女人圈了。信只存在這支手機裡，先備份一次，讓它們安心陪妳到最後。<br>${backup}</div>` : ''}`;
+  const list = written();
+  return `<section id="letters"><h2>重讀，寫給自己的信</h2><p>${list.length ? `這一路上，妳為自己寫下了 ${list.length} 封信。慢慢讀，看見自己的成長與蛻變。` : '現在想寫也可以。點上面的任何一週，寫一封信給自己。'}</p></section>
+    ${list.map(x => `<article class="letter"><h2>第 ${x.n} 封信</h2><p class="small soft">${x.theme}　${x.sub}</p><p class="dear">${DEAR}<br>${x.letter}</p><p class="body">${esc(S.letters[x.n])}</p></article>`).join('')}`;
+}
 function weekPractice(w) {
   const { slots, extra, level: lv } = weekLogs(w.n);
   const row = (kind, name, l) => `<li><button type="button" class="m" ${l ? `data-edit="${l.id}"` : `data-new="${kind}"`} ${l ? 'data-done' : ''}><span class="tick">${check}</span><span>${name}<small>${l ? [dayText(l.date), ...feelList(l.after)].slice(0, 4).map(esc).join('　') : '點這裡記錄'}</small></span></button></li>`;
@@ -287,8 +300,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T.
 /* ---------- 備份 ---------- */
 function asText() {
   const out = ['荷爾蒙瑜伽　我的練習紀錄', ''];
-  if (S.letter) out.push('【寫給自己的信】', S.letter, '');
   WEEKS.forEach(w => S.answers[w.n] && out.push(`【第 ${w.n} 週　${w.theme}】`, `${w.sutra}${w.ref}`, w.ask, S.answers[w.n], ''));
+  written().forEach(w => out.push(`【第 ${w.n} 封信　${w.theme}】`, DEAR, w.letter, S.letters[w.n], ''));
   [...S.logs].sort(byDate).forEach(l => out.push(`${dayText(l.date)}　第 ${l.week} 週　${KINDNAME[l.kind]}`, l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
   const m = S.sits.reduce((a, s) => a + s.min, 0); if (m) out.push(`靜坐共 ${m} 分鐘`);
   return out.filter((x, i) => x || out[i - 1]).join('\n');
@@ -310,8 +323,8 @@ function restore(text) {
   let b; try { const raw = JSON.parse(text); if (!raw || !Array.isArray(raw.logs)) throw 0; b = clean(raw); } catch (e) { toast('這份備份讀不出來，請確認是否完整'); return; }
   const both = (x, y) => !x || x === y || y?.includes(x) ? y || x : !y || x.includes(y) ? x : `${x}\n\n${y}`;
   const byId = (x, y) => [...new Map([...y, ...x].map(i => [i.id, i])).values()].sort((p, q) => p.id - q.id);
-  WEEKS.forEach(w => { const t = both(S.answers[w.n], b.answers[w.n]); if (t) S.answers[w.n] = t; });
-  S.letter = both(S.letter, b.letter) || ''; S.custom = [...new Set([...S.custom, ...b.custom])];
+  WEEKS.forEach(w => { const t = both(S.answers[w.n], b.answers[w.n]); if (t) S.answers[w.n] = t; const l = both(S.letters[w.n], b.letters[w.n]); if (l) S.letters[w.n] = l; });
+  S.custom = [...new Set([...S.custom, ...b.custom])];
   S.logs = byId(S.logs, b.logs); S.sits = byId(S.sits, b.sits);
   if (save()) { render(true); toast('紀錄都回來了'); }
 }
@@ -325,7 +338,7 @@ const newDraft = () => { S.draft = { ...session(), id: null }; };
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-week]'); if (!b) return;
   const D = b.dataset;
-  if (D.go) { if (D.go === 'practice' && !S.draft.id && !hasContent(S.draft)) newDraft(); go(D.go); if (D.open) { const el = $('#' + D.open); el.open = true; el.scrollIntoView(); } }
+  if (D.go) { if (D.go === 'practice' && !S.draft.id && !hasContent(S.draft)) newDraft(); go(D.go); if (D.open) { const el = $('#' + D.open); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); } }
   else if (D.sel) { sel = +D.sel; redraw(`[data-sel="${sel}"]`); }
   else if (D.week) { sel = +D.week; go('week'); }
   else if (D.new) { if (S.draft.id) newDraft(); Object.assign(S.draft, { kind: D.new, week: sel, date: null }); save(); go('practice'); }
@@ -361,7 +374,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   const { id, value } = e.target;
-  if (id === 'note') S.draft.note = value; else if (id === 'answer') S.answers[sel] = value; else if (id === 'letter') S.letter = value; else return;
+  if (id === 'note') S.draft.note = value; else if (id === 'answer') S.answers[sel] = value; else if (id === 'letter') S.letters[sel] = value; else return;
   if (save()) { const s = $(id === 'letter' ? '#saved2' : '#saved'); if (s) s.textContent = '已存在妳的手機裡'; }
 });
 document.addEventListener('change', e => {

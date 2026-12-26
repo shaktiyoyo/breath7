@@ -63,7 +63,7 @@ input:focus,textarea:focus{outline:0;border-color:#d98f98;box-shadow:0 0 0 3px #
 .saved{min-height:24px;text-align:right}
 
 .letter{background:var(--blush);border-radius:4px 48px 4px 48px;padding:26px 22px}
-.letter textarea{min-height:200px}
+.letter{margin-top:24px}.dear{font-family:'Noto Serif TC',serif;font-weight:500;line-height:1.9;margin-top:14px}.letter .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;line-height:1.9}
 
 .sit{text-align:center}
 .sit .bloom{width:min(74vw,300px);margin:12px auto 0;display:block}
