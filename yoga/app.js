@@ -168,7 +168,7 @@ const pages = {
       <svg class="bloom" viewBox="-46 -46 92 92" aria-hidden="true" id="bloom"></svg>
       <div class="time" id="time" role="timer"></div>
       <div id="sitctl"></div>
-      <p class="small soft" style="margin-top:22px">開始與結束時會有輕輕的鐘聲，請打開手機音量，並讓畫面停留在這一頁。</p></div>`;
+      <p class="small soft" style="margin-top:22px">開始與結束時會有輕輕的鐘聲，請打開手機音量。</p></div>`;
   },
 
   garden() {
@@ -247,17 +247,34 @@ function render(top) {
 function go(t) { tab = t; render(true); try { history.replaceState(null, '', '#' + t); } catch (e) {} }
 
 /* ---------- 冥想計時器 ---------- */
-const T = { state: 'idle', left: 0, end: 0, total: 0, tick: null, lock: null, ctx: null };
-function bell() {
+const T = { state: 'idle', left: 0, end: 0, total: 0, tick: null, lock: null, audio: null };
+// 整段靜坐是同一個音檔：開始的鐘聲、中間、結束的鐘聲。這樣手機鎖屏後，系統仍會把它播完。
+const RATE = 8000;
+const pcm = (sec, f) => Int16Array.from({ length: sec * RATE }, (_, i) => f(i / RATE) * 32767);
+function track(min) {
+  const partials = [[196, .3, 7], [392.6, .17, 5], [587, .1, 4], [823, .05, 2.5]];
+  const bell = pcm(8, t => partials.reduce((s, [f, g, len]) => s + g * Math.min(1, t / .02) * Math.exp(-7 * t / len) * Math.sin(2 * Math.PI * f * t), 0));
+  // 中間留一點聽不見的底噪，避免手機把它當成沒有聲音而停掉
+  const hush = pcm(4, () => (Math.random() - .5) * .0016);
+  const parts = [bell, ...Array(min * 15 - 2).fill(hush), bell];
+  const size = parts.reduce((s, p) => s + p.byteLength, 0), h = new DataView(new ArrayBuffer(44));
+  const str = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); h.setUint32(4, 36 + size, true); str(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, RATE, true); h.setUint32(28, RATE * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); str(36, 'data'); h.setUint32(40, size, true);
+  return new Blob([h, ...parts], { type: 'audio/wav' });
+}
+function silence() { if (T.audio) { T.audio.pause(); URL.revokeObjectURL(T.audio.src); T.audio = null; } }
+const play = () => T.audio?.play().catch(() => {});
+function lockScreen() {
+  if (!('mediaSession' in navigator)) return;
   try {
-    const c = T.ctx, t = c.currentTime + .05;
-    [[196, .5, 7], [392.6, .28, 5], [587, .16, 4], [823, .08, 2.5]].forEach(([f, g, len]) => {
-      const o = c.createOscillator(), a = c.createGain(); o.frequency.value = f;
-      a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g * .6, t + .02); a.gain.exponentialRampToValueAtTime(.0001, t + len);
-      o.connect(a).connect(c.destination); o.start(t); o.stop(t + len);
-    });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `靜坐 ${T.total} 分鐘`, artist: '荷爾蒙瑜伽' });
+    const on = (name, state, f) => navigator.mediaSession.setActionHandler(name, () => { if (T.state === state) { f(); if (tab === 'sit') drawSit(); } });
+    on('pause', 'run', sit.pause); on('play', 'pause', sit.resume);
   } catch (e) {}
 }
+// 來電等情況會中斷聲音，回到這一頁時接回正確的位置
+function resync() { const a = T.audio; if (a?.paused && !a.ended) { a.currentTime = T.total * 60 - secs(); play(); } }
 async function wake(on) {
   try {
     if (on) { const l = await navigator.wakeLock.request('screen'); if (T.state === 'run') T.lock = l; else l.release(); }
@@ -285,17 +302,17 @@ function run() { T.state = 'run'; T.end = Date.now() + T.left; clearInterval(T.t
 function finish(min) { clearInterval(T.tick); wake(false); T.total = min; T.state = 'done'; S.sits.push({ id: Date.now(), min }); save(); }
 function tickSit() {
   if (T.state !== 'run') return;
-  if (Date.now() >= T.end) { bell(); finish(T.total); if (tab === 'sit') drawSit(); else toast('靜坐時間到了'); }
+  if (Date.now() >= T.end) { resync(); finish(T.total); if (tab === 'sit') drawSit(); else toast('靜坐時間到了'); }
   else drawTime();
 }
 const sit = {
-  start() { try { T.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); T.ctx.resume(); } catch (e) {} bell(); T.total = S.min; T.left = S.min * 60000; run(); },
-  pause() { T.left = Math.max(0, T.end - Date.now()); T.state = 'pause'; clearInterval(T.tick); wake(false); },
-  resume() { try { T.ctx?.resume(); } catch (e) {} run(); },
-  stop() { const left = T.state === 'run' ? T.end - Date.now() : T.left, m = Math.floor((T.total * 60000 - left) / 60000); clearInterval(T.tick); if (m >= 1) finish(m); else { T.state = 'idle'; wake(false); } },
+  start() { silence(); T.total = S.min; T.left = S.min * 60000; try { T.audio = new Audio(URL.createObjectURL(track(S.min))); } catch (e) {} play(); lockScreen(); run(); },
+  pause() { T.left = Math.max(0, T.end - Date.now()); T.state = 'pause'; clearInterval(T.tick); T.audio?.pause(); wake(false); },
+  resume() { play(); run(); },
+  stop() { const left = T.state === 'run' ? T.end - Date.now() : T.left, m = Math.floor((T.total * 60000 - left) / 60000); clearInterval(T.tick); silence(); if (m >= 1) finish(m); else { T.state = 'idle'; wake(false); } },
   reset() { T.state = 'idle'; },
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && T.state === 'run') { try { T.ctx?.resume(); } catch (e) {} tickSit(); if (T.state === 'run') wake(true); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && T.state === 'run') { if (Date.now() < T.end) resync(); tickSit(); if (T.state === 'run') wake(true); } });
 
 /* ---------- 備份 ---------- */
 function asText() {
