@@ -47,6 +47,7 @@ section h2{font-size:21px;margin-bottom:8px}
 .moves{list-style:none;margin:8px 0 0;padding:0}
 .moves li{display:flex;border-bottom:1px solid var(--line)}
 .moves .m{flex:1;display:flex;align-items:center;gap:14px;border:0;background:none;text-align:left;min-height:56px;padding:6px 0}
+.moves .under{padding:16px 0 4px;font-weight:500;border:0}.moves .sub{margin-left:22px}
 .moves small{display:block;color:var(--soft);font-size:14px;line-height:1.5}
 .grow{display:flex;align-items:center;gap:16px}.grow svg{width:92px;flex:none}.grow h2{margin-bottom:2px}
 .ghead{display:flex;justify-content:space-between;align-items:center;margin-top:18px;min-height:44px}.ghead h3{font-size:17px;color:var(--rose)}

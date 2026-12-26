@@ -74,8 +74,8 @@ function draftInfo() {
 function moveGroups() {
   const w = W(draftInfo().week);
   const own = isOpen(w) && w.calm.length;
-  const tips = isOpen(w) && w.tips || {}, poses = isOpen(w) && w.poses || [];
-  return [...MOVES.map(g => ({ ...g, items: [...g.items, ...(g.title === '體位法' ? poses : [])].map(([m, tip]) => [m, tips[m] || tip]) })), { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
+  const arrow = (isOpen(w) ? w : W(1)).arrow.map(m => [m, '', '動態倒箭式']), poses = isOpen(w) && w.poses || [];
+  return [...MOVES.map(g => g.title === '體位法' ? { ...g, items: [...g.items, ...arrow, ...poses] } : g), { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
 }
 
 let tab = 'week', sel = nowWeek();
@@ -138,7 +138,8 @@ const pages = {
   practice() {
     const d = S.draft, info = draftInfo(), groups = moveGroups(), known = groups.flatMap(g => g.items.map(i => i[0]));
     const own = [...new Set([...S.custom, ...d.moves])].filter(m => !known.includes(m));
-    const item = ([m, tip]) => `<li><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
+    // 第三個值是所屬的大動作：同一組的第一項前面加上小標題，並內縮
+    const item = ([m, tip, under], i, all) => `${under && all[i - 1]?.[2] !== under ? `<li class="under">${under}</li>` : ''}<li${under ? ' class="sub"' : ''}><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
     const group = (g, i) => `<div class="ghead"><h3>${g.title}</h3>${g.items.length && i >= 0 ? `<button type="button" class="link" data-group="${i}" aria-label="${g.title}全部勾選">${g.items.every(x => d.moves.includes(x[0])) ? '全部取消' : '全部勾選'}</button>` : ''}</div><ul class="moves">${g.items.map(item).join('')}</ul>`;
     const feelings = (when, title) => `<section><h2>${title}</h2>
       <p class="lab" id="l-${when}-b">身體</p><div class="chips" role="group" aria-labelledby="l-${when}-b">${BODY.map(x => chip(when, 'body', x)).join('')}</div>
