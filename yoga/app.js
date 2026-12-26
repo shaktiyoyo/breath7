@@ -47,6 +47,8 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add
 const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
 const isOpen = w => PREVIEW || Date.now() >= day(w.date);
+let peekClosed = false; // 試用版用來預覽結業後的畫面
+const closed = () => PREVIEW ? peekClosed : Date.now() >= day(CLOSE.date);
 const nowWeek = () => Math.max(1, ...WEEKS.filter(w => Date.now() >= day(w.date)).map(w => w.n));
 const inBreak = () => { const b = day(BREAK.date), next = WEEKS.find(w => day(w.date) > b); return Date.now() >= b && Date.now() < day(next.date); };
 const W = n => WEEKS[n - 1];
@@ -74,7 +76,7 @@ function draftInfo() {
 function moveGroups() {
   const w = W(draftInfo().week);
   const own = isOpen(w) && w.calm.length;
-  const arrow = (isOpen(w) ? w : W(1)).arrow.map(m => [m, '', '動態倒箭式']), poses = isOpen(w) && w.poses || [];
+  const arrow = (isOpen(w) ? w : W(1)).arrow.map(m => [m]), poses = isOpen(w) && w.poses || [];
   return [...MOVES.map(g => g.title === '體位法' ? { ...g, items: [...g.items, ...arrow, ...poses] } : g), { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
 }
 
@@ -136,10 +138,11 @@ const pages = {
   },
 
   practice() {
+    if (closed()) return `<div class="pad top"><div class="sutra rest"><svg viewBox="-42 -42 84 84" aria-hidden="true">${flower(8, 3)}</svg><h1>${CLOSE.title}</h1><p>${CLOSE.text}</p></div>
+      <section><p>${CLOSE.invite}</p><div class="btns"><button type="button" class="btn" data-go="sit">靜靜坐一會兒</button><button type="button" class="btn line" data-go="garden">看看我的足跡</button></div></section></div>`;
     const d = S.draft, info = draftInfo(), groups = moveGroups(), known = groups.flatMap(g => g.items.map(i => i[0]));
     const own = [...new Set([...S.custom, ...d.moves])].filter(m => !known.includes(m));
-    // 第三個值是所屬的大動作：同一組的第一項前面加上小標題，並內縮
-    const item = ([m, tip, under], i, all) => `${under && all[i - 1]?.[2] !== under ? `<li class="under">${under}</li>` : ''}<li${under ? ' class="sub"' : ''}><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
+    const item = ([m, tip]) => `<li><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
     const group = (g, i) => `<div class="ghead"><h3>${g.title}</h3>${g.items.length && i >= 0 ? `<button type="button" class="link" data-group="${i}" aria-label="${g.title}全部勾選">${g.items.every(x => d.moves.includes(x[0])) ? '全部取消' : '全部勾選'}</button>` : ''}</div><ul class="moves">${g.items.map(item).join('')}</ul>`;
     const feelings = (when, title) => `<section><h2>${title}</h2>
       <p class="lab" id="l-${when}-b">身體</p><div class="chips" role="group" aria-labelledby="l-${when}-b">${BODY.map(x => chip(when, 'body', x)).join('')}</div>
@@ -203,6 +206,10 @@ const askList = n => S.asks.filter(a => a.week === n || a.week < n && (!a.done |
 const askText = n => { const open = askList(n).filter(a => !a.done);
   return `我的練習提問\n${open.map((a, i) => `${i + 1}. （第 ${a.week} 週）${a.text}`).join('\n')}`; };
 function askPart(w) {
+  if (closed()) {
+    const past = S.asks.filter(a => a.week === w.n);
+    return past.length ? `<section id="asks"><h2>我問過的問題</h2>${past.map(a => `<article class="ask"><p>${esc(a.text)}</p>${a.reply ? `<p class="soft">${esc(a.reply)}</p>` : ''}</article>`).join('')}</section>` : '';
+  }
   const list = askList(w.n), e = S.asks.find(a => a.id === askEdit);
   return `<section id="asks"><h2>我的提問</h2><p class="soft">練習中的疑問先記在這裡，貼到課程群組，宥妤會在上課時回覆。</p>
     ${list.map(a => `<article class="ask"><p>${esc(a.text)}</p><p class="small soft">第 ${a.week} 週${a.done ? '　已解答' : ''}</p>
@@ -223,12 +230,19 @@ function letterPart(w) {
   return `<section id="letters"><h2>重讀，寫給自己的信</h2><p>${list.length ? `這一路上，妳為自己寫下了 ${list.length} 封信。慢慢讀，看見自己的成長與蛻變。` : '現在想寫也可以。點上面的任何一週，寫一封信給自己。'}</p></section>
     ${list.map(x => `<article class="letter"><h2>第 ${x.n} 封信</h2><p class="small soft">${x.theme}　${x.sub}</p><p class="dear">${DEAR}<br>${x.letter}</p><p class="body">${esc(S.letters[x.n])}</p></article>`).join('')}`;
 }
+const lastDay = () => { const d = day(CLOSE.date); d.setDate(d.getDate() - 1); return md(d); };
 function weekPractice(w) {
   const { slots, extra, level: lv } = weekLogs(w.n);
+  if (closed()) { // 結業後只留下回顧
+    const done = S.logs.filter(l => l.week === w.n).sort(byDate);
+    return done.length ? `<section><div class="grow"><svg viewBox="-42 -42 84 84" aria-hidden="true">${flower(w.n, lv)}</svg><div><h2>這週走過的練習</h2><p class="soft">${LEVELS[lv]}</p></div></div>
+      <ul class="moves">${done.map(l => `<li class="past">${KINDNAME[l.kind]}<small>${[dayText(l.date), ...feelList(l.after)].slice(0, 4).map(esc).join('　')}</small></li>`).join('')}</ul></section>` : '';
+  }
   const row = (kind, name, l) => `<li><button type="button" class="m" ${l ? `data-edit="${l.id}"` : `data-new="${kind}"`} ${l ? 'data-done' : ''}><span class="tick">${check}</span><span>${name}<small>${l ? [dayText(l.date), ...feelList(l.after)].slice(0, 4).map(esc).join('　') : '點這裡記錄'}</small></span></button></li>`;
   return `<section><div class="grow"><svg viewBox="-42 -42 84 84" aria-hidden="true">${flower(w.n, lv)}</svg><div><h2>這週的練習</h2><p class="soft">${LEVELS[lv]}${extra.length ? `還多陪了自己 ${extra.length} 次。` : ''}</p></div></div>
     <ul class="moves">${slots.map(s => row(...s)).join('')}${extra.map(l => row(l.kind, KINDNAME[l.kind], l)).join('')}</ul>
-    <div class="btns"><button type="button" class="btn" data-new="${slots[0][2] ? 'self' : slots[1][2] ? 'self' : 'class'}">${slots.every(s => s[2]) ? '再記一次練習' : '記錄一次練習'}</button></div></section>`;
+    <div class="btns"><button type="button" class="btn" data-new="${slots[0][2] ? 'self' : slots[1][2] ? 'self' : 'class'}">${slots.every(s => s[2]) ? '再記一次練習' : '記錄一次練習'}</button></div>
+    ${w.n === 8 ? `<p class="small soft" style="margin-top:14px">動作與呼吸的練習內容會開放到 ${lastDay()}。之後，讓身體自己記得。</p>` : ''}</section>`;
 }
 
 function garden() {
@@ -246,9 +260,9 @@ const feelText = f => feelList(f).join('、');
 function logItem(l) {
   if (l.t === 'sit') return `<article class="log"><h3>${dayText(l.date)}</h3><p>靜坐 ${l.min} 分鐘</p></article>`;
   const b = feelText(l.before), a = feelText(l.after);
-  return `<article class="log"><h3>${dayText(l.date)}　${KINDNAME[l.kind]}</h3><p class="small soft">第 ${l.week} 週　${W(l.week).theme}</p>${l.moves.length ? `<p>${esc(l.moves.join('、'))}</p>` : ''}
+  return `<article class="log"><h3>${dayText(l.date)}　${KINDNAME[l.kind]}</h3><p class="small soft">第 ${l.week} 週　${W(l.week).theme}</p>${l.moves.length && !closed() ? `<p>${esc(l.moves.join('、'))}</p>` : ''}
     ${b ? `<p class="small soft">練習前　${esc(b)}</p>` : ''}${a ? `<p class="small soft">練習後　${esc(a)}</p>` : ''}${l.note ? `<p>${esc(l.note)}</p>` : ''}
-    <div class="acts"><button type="button" class="link" data-edit="${l.id}">修改</button><button type="button" class="link" data-del="${l.id}">刪除</button></div></article>`;
+    <div class="acts">${closed() ? '' : `<button type="button" class="link" data-edit="${l.id}">修改</button>`}<button type="button" class="link" data-del="${l.id}">刪除</button></div></article>`;
 }
 
 /* ---------- 導覽 ---------- */
@@ -261,7 +275,7 @@ const TABS = [
   ['garden', '護照', '<circle cx="12" cy="9" r="2"/><path d="M12 7c-3-6 3-6 0 0zM14 9c6-3 6 3 0 0zM12 11c3 6-3 6 0 0zM10 9c-6 3-6-3 0 0zM12 14v7"/>'],
 ];
 function render(top) {
-  app.innerHTML = (PREVIEW ? '<div class="try">試用版：八週內容都先打開給妳看</div>' : '') + pages[tab]();
+  app.innerHTML = (PREVIEW ? `<div class="try">試用版：${closed() ? '這是結業後的畫面' : '八週內容都先打開給妳看'}<button type="button" data-peek>${closed() ? '回到課程中' : '看結業後的畫面'}</button></div>` : '') + pages[tab]();
   $('#nav').innerHTML = TABS.map(([k, t, d]) => `<button type="button" data-go="${k}" ${k === tab ? 'aria-current="page"' : ''}>${ico(d)}${t}</button>`).join('');
   if (tab === 'sit') drawSit();
   if (top) scrollTo(0, 0);
@@ -322,7 +336,7 @@ function drawSit() {
     idle: () => `<div class="mins" role="group" aria-label="選擇分鐘">${MINS.map(m => `<button type="button" data-min="${m}" aria-pressed="${m === S.min}" >${m} 分鐘</button>`).join('')}</div><div class="btns"><button type="button" class="btn" data-t="start">開始</button></div>`,
     run: () => '<div class="btns"><button type="button" class="btn line" data-t="pause">暫停</button><button type="button" class="link" data-t="stop">先到這裡</button></div>',
     pause: () => '<div class="btns"><button type="button" class="btn" data-t="resume">繼續</button><button type="button" class="link" data-t="stop">先到這裡</button></div>',
-    done: () => '<div class="btns"><button type="button" class="btn" data-go="practice">記下現在的感受</button><button type="button" class="link" data-t="reset">再坐一次</button></div>',
+    done: () => `<div class="btns"><button type="button" class="btn" data-go="${closed() ? 'write' : 'practice'}">記下現在的感受</button><button type="button" class="link" data-t="reset">再坐一次</button></div>`,
   }[T.state]();
 }
 function run() { T.state = 'run'; T.end = Date.now() + T.left; clearInterval(T.tick); T.tick = setInterval(tickSit, 500); wake(true); }
@@ -347,7 +361,7 @@ function asText() {
   WEEKS.forEach(w => S.answers[w.n] && out.push(`【第 ${w.n} 週　${w.theme}】`, `${w.sutra}${w.ref}`, w.ask, S.answers[w.n], ''));
   written().forEach(w => out.push(`【第 ${w.n} 封信　${w.theme}】`, DEAR, w.letter, S.letters[w.n], ''));
   S.asks.forEach(a => out.push(`【第 ${a.week} 週的提問】`, a.text, a.reply && '宥妤的回答：' + a.reply, ''));
-  [...S.logs].sort(byDate).forEach(l => out.push(`${dayText(l.date)}　第 ${l.week} 週　${KINDNAME[l.kind]}`, l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
+  [...S.logs].sort(byDate).forEach(l => out.push(`${dayText(l.date)}　第 ${l.week} 週　${KINDNAME[l.kind]}`, !closed() && l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
   const m = S.sits.reduce((a, s) => a + s.min, 0); if (m) out.push(`靜坐共 ${m} 分鐘`);
   return out.filter((x, i) => x || out[i - 1]).join('\n');
 }
@@ -384,6 +398,7 @@ document.addEventListener('click', e => {
   const D = b.dataset;
   if (D.go || D.sel) askEdit = null;
   if (D.go) { if (D.go === 'practice' && !S.draft.id && !hasContent(S.draft)) newDraft(); go(D.go); if (D.open) { const el = $('#' + D.open); if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView(); } }
+  else if ('peek' in D) { peekClosed = !peekClosed; go(peekClosed ? 'practice' : tab); }
   else if (D.sel) { sel = +D.sel; redraw(`[data-sel="${sel}"]`); }
   else if (D.week) { sel = +D.week; go('week'); }
   else if (D.new) { if (S.draft.id) newDraft(); Object.assign(S.draft, { kind: D.new, week: sel, date: null }); save(); go('practice'); }
