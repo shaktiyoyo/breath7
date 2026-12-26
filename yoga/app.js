@@ -251,11 +251,11 @@ const T = { state: 'idle', left: 0, end: 0, total: 0, tick: null, lock: null, au
 // 整段靜坐是同一個音檔：開始的頌缽、完全無聲的中間、結束的頌缽。這樣手機鎖屏後，系統仍會把它播完。
 const RATE = 8000;
 // 頌缽：每個泛音由兩個極接近的音組成，聽起來會緩緩起伏；低音留得最久
-const BOWL = [[262, .26, 5.5, .7], [709, .2, 3.6, 1.1], [1329, .09, 2, 1.6], [2090, .04, 1, 2.3]]; // 頻率、音量、餘音秒數、起伏
+const BOWL = [[196, .09, 7, .5], [531, .05, 4.5, .8], [995, .01, 2, 1.2]]; // 頻率、音量、餘音秒數、起伏
 const BOWL_SEC = 20;
 function bowl() {
   return Int16Array.from({ length: BOWL_SEC * RATE }, (_, i) => {
-    const t = i / RATE, fade = Math.min(1, t / .012, (BOWL_SEC - t) / 3);
+    const t = i / RATE, fade = Math.sin(Math.PI / 2 * Math.min(1, t / .6)) ** 2 * Math.min(1, (BOWL_SEC - t) / 3); // 聲音緩緩浮現，不突然
     return 32767 * fade * BOWL.reduce((s, [f, g, d, beat]) => s + g * Math.exp(-t / d) * (.6 * Math.sin(2 * Math.PI * f * t) + .4 * Math.sin(2 * Math.PI * (f + beat) * t)), 0);
   });
 }
