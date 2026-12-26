@@ -123,7 +123,7 @@ const pages = {
       ${inBreak() ? `<section><h2>${BREAK.title}</h2><p>${BREAK.text}</p><div class="sutra"><q>${BREAK.sutra}</q><cite>${BREAK.ref}</cite></div></section>` : ''}
       ${open ? `<article class="sutra"><q>${w.sutra}</q><cite>${w.ref}<br><i lang="sa-Latn">${w.sans}</i></cite></article>
       ${weekPractice(w)}
-      <section><h2>這週，寫給自己</h2><p>${w.ask}</p>
+      <section><h2>帶著這句經文，看看自己</h2><p>${w.ask}</p>
       <div class="btns"><button type="button" class="btn line" data-go="write">${S.answers[w.n] ? '繼續書寫' : '開始書寫'}</button></div></section>`
       : `<div class="sutra"><q>這張智慧卡，會在 ${md(d)} 為妳打開。</q></div><section><p class="soft">在那之前，隨時都可以靜靜坐一會兒。</p><div class="btns"><button type="button" class="btn line" data-go="sit">去靜坐</button></div></section>`}
       </div>`;
@@ -155,7 +155,7 @@ const pages = {
     return `<div class="pad top"><header class="head"><h1>書寫空間</h1><p>寫給自己看的，怎麼寫都可以。</p></header></div>
       <div style="height:52px"></div>${weekStrip()}
       <div class="pad"><section><p class="soft small">第 ${w.n} 週　${w.theme}</p>
-      ${open ? `<h2 style="font-size:23px"><label for="answer">${w.ask}</label></h2><textarea id="answer" style="min-height:220px" placeholder="慢慢寫，不急">${esc(S.answers[w.n])}</textarea><p class="saved small soft" id="saved"></p>`
+      ${open ? `<blockquote><q>${w.sutra}</q><cite>${w.ref}</cite></blockquote><p><label for="answer">${w.ask}</label></p><textarea id="answer" style="min-height:220px" placeholder="慢慢寫，不急">${esc(S.answers[w.n])}</textarea><p class="saved small soft" id="saved"></p>`
       : `<h2>這一週的提問，會在 ${md(day(w.date))} 打開。</h2>`}</section>
       <section class="letter"><h2><label for="letter">寫給自己的信</label></h2><p>在第一週寫下。最後一堂課的線上女人圈，我們會一起重讀。</p>
       <textarea id="letter" placeholder="親愛的自己：">${esc(S.letter)}</textarea><p class="saved small soft" id="saved2"></p></section></div>`;
@@ -288,7 +288,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T.
 function asText() {
   const out = ['荷爾蒙瑜伽　我的練習紀錄', ''];
   if (S.letter) out.push('【寫給自己的信】', S.letter, '');
-  WEEKS.forEach(w => S.answers[w.n] && out.push(`【第 ${w.n} 週　${w.theme}】`, w.ask, S.answers[w.n], ''));
+  WEEKS.forEach(w => S.answers[w.n] && out.push(`【第 ${w.n} 週　${w.theme}】`, `${w.sutra}${w.ref}`, w.ask, S.answers[w.n], ''));
   [...S.logs].sort(byDate).forEach(l => out.push(`${dayText(l.date)}　第 ${l.week} 週　${KINDNAME[l.kind]}`, l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
   const m = S.sits.reduce((a, s) => a + s.min, 0); if (m) out.push(`靜坐共 ${m} 分鐘`);
   return out.filter((x, i) => x || out[i - 1]).join('\n');

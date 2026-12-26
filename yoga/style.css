@@ -97,3 +97,4 @@ nav [aria-current=page]{color:var(--rose);font-weight:500}
 #toast{position:fixed;left:50%;bottom:calc(92px + var(--safe));transform:translateX(-50%);background:#54403c;color:#fff;border-radius:99px;padding:10px 22px;max-width:calc(100% - 32px);width:max-content;opacity:0;pointer-events:none;transition:opacity .25s;z-index:9;font-size:15px}
 #toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+blockquote{margin:6px 0 14px}blockquote q{quotes:none;display:block;font:700 23px/1.6 'Noto Serif TC',serif;text-wrap:balance}blockquote cite{font-style:normal;font-size:14px;color:var(--soft)}
