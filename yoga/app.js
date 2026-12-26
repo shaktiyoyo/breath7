@@ -69,7 +69,8 @@ function draftInfo() {
 function moveGroups() {
   const w = W(draftInfo().week);
   const own = isOpen(w) && w.calm.length;
-  return [...MOVES, { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
+  const tips = isOpen(w) && w.tips || {};
+  return [...MOVES.map(g => ({ ...g, items: g.items.map(([m, tip]) => [m, tips[m] || tip]) })), { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
 }
 
 let tab = 'week', sel = nowWeek();
