@@ -9,20 +9,22 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
 const arr = v => Array.isArray(v) ? v : [];
 const strs = v => arr(v).filter(x => typeof x === 'string');
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const feel = v => ({ body: strs(obj(v).body), mood: strs(obj(v).mood) });
-const session = v => { v = obj(v); return { moves: strs(v.moves), before: feel(v.before), after: feel(v.after), note: typeof v.note === 'string' ? v.note : '' }; };
+const KINDNAME = { class: '跟宥妤上課', self: '自主練習' };
+const session = v => { v = obj(v); return { moves: strs(v.moves), before: feel(v.before), after: feel(v.after), note: typeof v.note === 'string' ? v.note : '',
+  kind: KINDNAME[v.kind] ? v.kind : null, week: WEEKS[v.week - 1] ? v.week : null, date: /^\d{4}-\d\d-\d\d$/.test(v.date) ? v.date : null }; };
 function clean(raw) {
   raw = obj(raw);
-  const answers = {}, lit = {};
+  const answers = {};
   for (const w of WEEKS) {
     const a = obj(raw.answers)[w.n]; if (typeof a === 'string') answers[w.n] = a;
-    const l = obj(raw.lit)[w.n]; if (Number.isFinite(l)) lit[w.n] = l;
   }
   const d = obj(raw.draft);
   return {
-    answers, lit, letter: typeof raw.letter === 'string' ? raw.letter : '',
+    answers, letter: typeof raw.letter === 'string' ? raw.letter : '',
     custom: strs(raw.custom), draft: { ...session(d), id: Number.isFinite(d.id) ? d.id : null },
-    logs: arr(raw.logs).filter(l => l && Number.isFinite(l.id)).map(l => ({ ...session(l), id: l.id, week: Number(l.week) || 0 })),
+    logs: arr(raw.logs).filter(l => l && Number.isFinite(l.id)).map(l => { const s = session(l); return { ...s, id: l.id, kind: s.kind || 'self', week: s.week || 1, date: s.date || iso(new Date(l.id)) }; }),
     sits: arr(raw.sits).filter(s => s && Number.isFinite(s.id) && s.min > 0).map(s => ({ id: s.id, min: Number(s.min) })),
     min: raw.min > 0 ? Number(raw.min) : 5,
   };
@@ -43,10 +45,29 @@ const isOpen = w => PREVIEW || Date.now() >= day(w.date);
 const nowWeek = () => Math.max(1, ...WEEKS.filter(w => Date.now() >= day(w.date)).map(w => w.n));
 const inBreak = () => { const b = day(BREAK.date), next = WEEKS.find(w => day(w.date) > b); return Date.now() >= b && Date.now() < day(next.date); };
 const W = n => WEEKS[n - 1];
+const weekOf = date => Math.max(1, ...WEEKS.filter(w => date >= w.date).map(w => w.n));
 
-// 靜心這一組隨週次更換；修改舊紀錄時，顯示當時那一週的內容
+/* ---------- 一週的練習：上課一次、自主練習兩次，之後都是多陪自己的 ---------- */
+const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id;
+function weekLogs(n) {
+  const logs = S.logs.filter(l => l.week === n).sort(byDate), cls = logs.filter(l => l.kind === 'class'), self = logs.filter(l => l.kind === 'self');
+  const slots = [['class', '跟宥妤上課', cls[0]], ['self', '自主練習 1', self[0]], ['self', '自主練習 2', self[1]]];
+  const extra = [...cls.slice(1), ...self.slice(2)].sort(byDate);
+  // 花：0 還沒長出來、1 花苞、2 半開、3 盛開
+  return { slots, extra, level: self.length >= 2 ? 3 : self.length ? 2 : cls.length ? 1 : 0 };
+}
+const level = n => weekLogs(n).level;
+const LEVELS = ['第一次練習後，會長出小小的花苞。', '花苞長出來了。', '花，開了一半。', '這一週的花，為妳盛開了。'];
+// 沒有特別選擇時，依當下的日期與紀錄決定
+function draftInfo() {
+  const d = S.draft, week = d.week || (PREVIEW ? sel : nowWeek()), w = W(week), next = W(week + 1), today = iso(new Date());
+  const inside = (week === 1 && !PREVIEW || today >= w.date) && (!next || today < next.date);
+  return { week, kind: d.kind || (weekLogs(week).slots[0][2] ? 'self' : 'class'), date: d.date || (inside ? today : w.date) };
+}
+
+// 靜心這一組隨週次更換，以這筆紀錄所屬的那一週為準
 function moveGroups() {
-  const old = S.logs.find(l => l.id === S.draft.id), w = W(old?.week || (PREVIEW ? sel : nowWeek())) || W(1);
+  const w = W(draftInfo().week);
   const own = isOpen(w) && w.calm.length;
   return [...MOVES, { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
 }
@@ -61,14 +82,19 @@ const KINDS = [
   { p: 10, w: 10, h: 38, c: ['#f4aeb4', '#c65f73'] }, { p: 14, w: 9, h: 40, c: ['#fbcdbf', '#c9586b'] },
 ];
 let gid = 0;
-// open 0–1：花瓣打開的程度；on=false 只畫淡淡的花苞線稿
-function flower(n, on, open = 1) {
+// lv：0 線稿、1 花苞、2 半開、3 盛開；open 0–1 是靜坐時盛開的程度
+function flower(n, lv, open = 1) {
   const k = KINDS[n - 1], id = 'g' + (++gid), s = .3 + .7 * open;
   const petal = (h, w) => `M0 0C${-w * 1.3} ${-h * .4} ${-w} ${-h} 0 ${-h}C${w} ${-h} ${w * 1.3} ${-h * .4} 0 0Z`;
   const ring = (h, w, off, extra) => Array.from({ length: k.p }, (_, i) =>
     `<path d="${petal(h, w)}" transform="rotate(${(360 / k.p) * i + off})" ${extra}/>`).join('');
-  if (!on) return `<g fill="#fffaf8" stroke="#d8b7a6" stroke-width="1.6">${ring(k.h * .72, k.w * .72, 0, '')}<circle r="5"/></g>`;
-  return `<defs><radialGradient id="${id}" gradientUnits="userSpaceOnUse" r="${k.h}"><stop offset=".1" stop-color="${k.c[1]}"/><stop offset="1" stop-color="${k.c[0]}"/></radialGradient></defs>
+  if (!lv) return `<g fill="#fffaf8" stroke="#d8b7a6" stroke-width="1.6">${ring(k.h * .72, k.w * .72, 0, '')}<circle r="5"/></g>`;
+  const grad = `<defs><radialGradient id="${id}" gradientUnits="userSpaceOnUse" r="${k.h}"><stop offset=".1" stop-color="${k.c[1]}"/><stop offset="1" stop-color="${k.c[0]}"/></radialGradient></defs>`;
+  if (lv < 3) {
+    const [angles, h, w] = lv === 1 ? [[-13, 13, 0], 30, 9] : [[-62, 62, -38, 38, -16, 16, 0], 38, Math.max(9, k.w * .8)];
+    return `${grad}<g transform="translate(0 ${lv === 1 ? 14 : 16})"><g fill="url(#${id})" stroke="${k.c[1]}" stroke-opacity=".6" stroke-width=".8">${angles.map(a => `<path d="${petal(h, w)}" transform="rotate(${a})"/>`).join('')}</g><path d="M-9 -7Q-6 4 0 5Q6 4 9 -7Q4 -3 0 -8Q-4 -3 -9 -7Z" fill="#8a9a6b"/></g>`;
+  }
+  return `${grad}
     <g transform="scale(${s})"><g fill="url(#${id})" stroke="${k.c[1]}" stroke-opacity=".45" stroke-width=".7">${ring(k.h, k.w, 0, '')}${ring(k.h * .66, k.w * .75, 180 / k.p, '')}</g>
     <circle r="6" fill="#e3a94f"/>${Array.from({ length: 7 }, (_, i) => `<circle r="1.7" cx="0" cy="-6.5" fill="#f8dc8e" transform="rotate(${i * 51.4})"/>`).join('')}</g>`;
 }
@@ -78,7 +104,7 @@ const check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const inLine = /\bLine\//i.test(navigator.userAgent);
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const weekStrip = () => `<div class="weeks pad" role="group" aria-label="選擇週次">${WEEKS.map(w =>
-  `<button type="button" data-sel="${w.n}" aria-current="${w.n === sel}" aria-label="第 ${w.n} 週 ${w.theme}${S.lit[w.n] ? '，已點亮' : ''}"><svg viewBox="-42 -42 84 84" aria-hidden="true">${flower(w.n, !!S.lit[w.n])}</svg><b>${w.n}</b></button>`).join('')}</div>`;
+  `<button type="button" data-sel="${w.n}" aria-current="${w.n === sel}" aria-label="第 ${w.n} 週 ${w.theme}，${LEVELS[level(w.n)]}"><svg viewBox="-42 -42 84 84" aria-hidden="true">${flower(w.n, level(w.n))}</svg><b>${w.n}</b></button>`).join('')}</div>`;
 
 function openNote() {
   if (PREVIEW || standalone) return '';
@@ -89,23 +115,21 @@ function openNote() {
 
 const pages = {
   week() {
-    const w = W(sel), open = isOpen(w), d = day(w.date), lit = S.lit[w.n];
+    const w = W(sel), open = isOpen(w), d = day(w.date);
     return `<header class="hero pad"><div class="brand">蒔日大地女人　荷爾蒙瑜伽</div>
       <div><p>第 ${w.n} 週　${md(d)}（三）</p><h1>${w.theme}</h1><p class="sub">${w.sub}</p></div></header>
       ${weekStrip()}<div class="pad">${openNote()}
       ${inBreak() ? `<section><h2>${BREAK.title}</h2><p>${BREAK.text}</p><div class="sutra"><q>${BREAK.sutra}</q><cite>${BREAK.ref}</cite></div></section>` : ''}
       ${open ? `<article class="sutra"><q>${w.sutra}</q><cite>${w.ref}<br><i lang="sa-Latn">${w.sans}</i></cite></article>
+      ${weekPractice(w)}
       <section><h2>這週，寫給自己</h2><p>${w.ask}</p>
-      <div class="btns"><button type="button" class="btn" data-go="practice">記錄今天的練習</button><button type="button" class="btn line" data-go="write">${S.answers[w.n] ? '繼續書寫' : '開始書寫'}</button></div></section>
-      <section><h2>${lit ? '這一週的花，已經為妳盛開' : '走完這一週了嗎？'}</h2>
-      <p class="soft">${lit ? `${md(new Date(lit))} 點亮` : '不必完美，陪了自己就算數。'}</p>
-      <div class="btns">${lit ? `<button type="button" class="btn line" data-go="garden">看看我的花園</button><button type="button" class="link" data-unlit="${w.n}">取消點亮</button>` : `<button type="button" class="btn line" data-lit="${w.n}">點亮第 ${w.n} 朵花</button>`}</div></section>`
+      <div class="btns"><button type="button" class="btn line" data-go="write">${S.answers[w.n] ? '繼續書寫' : '開始書寫'}</button></div></section>`
       : `<div class="sutra"><q>這張智慧卡，會在 ${md(d)} 為妳打開。</q></div><section><p class="soft">在那之前，隨時都可以靜靜坐一會兒。</p><div class="btns"><button type="button" class="btn line" data-go="sit">去靜坐</button></div></section>`}
       </div>`;
   },
 
   practice() {
-    const d = S.draft, groups = moveGroups(), known = groups.flatMap(g => g.items.map(i => i[0]));
+    const d = S.draft, info = draftInfo(), groups = moveGroups(), known = groups.flatMap(g => g.items.map(i => i[0]));
     const own = [...new Set([...S.custom, ...d.moves])].filter(m => !known.includes(m));
     const item = ([m, tip]) => `<li><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
     const group = (g, i) => `<div class="ghead"><h3>${g.title}</h3>${g.items.length && i >= 0 ? `<button type="button" class="link" data-group="${i}" aria-label="${g.title}全部勾選">${g.items.every(x => d.moves.includes(x[0])) ? '全部取消' : '全部勾選'}</button>` : ''}</div><ul class="moves">${g.items.map(item).join('')}</ul>`;
@@ -113,9 +137,11 @@ const pages = {
       <p class="lab" id="l-${when}-b">身體</p><div class="chips" role="group" aria-labelledby="l-${when}-b">${BODY.map(x => chip(when, 'body', x)).join('')}</div>
       <p class="lab" id="l-${when}-m">心情</p><div class="chips" role="group" aria-labelledby="l-${when}-m">${MOOD.map(x => chip(when, 'mood', x)).join('')}</div></section>`;
     const chip = (when, k, x) => `<button type="button" data-feel="${when}.${k}" data-v="${x}" aria-pressed="${d[when][k].includes(x)}">${x}</button>`;
-    return `<div class="pad top"><header class="head"><h1>${d.id ? '修改這次練習' : '今天的練習'}</h1><p>${d.id ? stamp(d.id) : '點一點，寫一句，就很好。'}</p></header>
+    return `<div class="pad top"><header class="head"><h1>${d.id ? '修改這次練習' : '記錄一次練習'}</h1><p>第 ${info.week} 週　${W(info.week).theme}</p></header>
+      <section style="margin-top:20px"><p class="lab" id="l-kind">這次是</p><div class="chips" role="group" aria-labelledby="l-kind">${Object.entries(KINDNAME).map(([k, t]) => `<button type="button" data-kind="${k}" aria-pressed="${k === info.kind}">${t}</button>`).join('')}</div>
+      <label class="lab" for="date">練習日期</label><input type="date" id="date" value="${info.date}" ${PREVIEW ? '' : `max="${iso(new Date())}"`}></section>
       ${feelings('before', '練習前，我感覺')}
-      <section><h2>今天練習了</h2>${groups.map(group).join('')}${own.length ? group({ title: '我加入的動作', items: own.map(m => [m]) }, -1) : ''}
+      <section><h2>這次練習了</h2>${groups.map(group).join('')}${own.length ? group({ title: '我加入的動作', items: own.map(m => [m]) }, -1) : ''}
       <form class="add" id="addform"><input type="text" id="addmove" maxlength="30" aria-label="加入動作名稱" placeholder="加入我練習的動作" enterkeyhint="done"><button>加入</button></form></section>
       ${feelings('after', '練習後，我感覺')}
       <section><h2><label for="note">練習心得</label></h2><textarea id="note" placeholder="今天，身體想對我說的話">${esc(d.note)}</textarea></section>
@@ -143,11 +169,11 @@ const pages = {
   },
 
   garden() {
-    const n = Object.keys(S.lit).length, mins = S.sits.reduce((a, s) => a + s.min, 0);
-    const all = [...S.logs.map(l => ({ ...l, t: 'log' })), ...S.sits.map(s => ({ ...s, t: 'sit' }))].sort((a, b) => b.id - a.id);
-    return `<div class="pad top"><header class="head"><h1>我的練習護照</h1><p>${n === 8 ? '八朵花都開了。謝謝妳，一路陪著自己。' : n ? `已經開了 ${n} 朵花，慢慢來。` : '每完成一週，就點亮一朵花。'}</p></header></div>
+    const n = WEEKS.filter(w => level(w.n) === 3).length, mins = S.sits.reduce((a, s) => a + s.min, 0);
+    const all = [...S.logs.map(l => ({ ...l, t: 'log' })), ...S.sits.map(s => ({ ...s, date: iso(new Date(s.id)), t: 'sit' }))].sort((a, b) => byDate(b, a));
+    return `<div class="pad top"><header class="head"><h1>我的練習護照</h1><p>${n === 8 ? '八朵花都開了。謝謝妳，一路陪著自己。' : S.logs.length ? '每一次練習，花都會再打開一點。' : '每完成一週，就點亮一朵花。'}</p></header></div>
       <div class="garden">${garden()}</div>
-      <div class="pad"><div class="stats"><div><b>${n}</b>朵花</div><div><b>${S.logs.length}</b>次練習</div><div><b>${mins}</b>分鐘靜坐</div></div>
+      <div class="pad"><div class="stats"><div><b>${n}</b>朵盛開</div><div><b>${S.logs.length}</b>次練習</div><div><b>${mins}</b>分鐘靜坐</div></div>
       <section><h2>我的足跡</h2>${all.length ? all.map(logItem).join('') : '<p class="soft">第一次練習之後，足跡會出現在這裡。</p>'}</section>
       <section><h2>保存與說明</h2>
       <details id="install"><summary>加到手機主畫面</summary><div class="small"><b>iPhone</b><ol><li>用 Safari 開啟這一頁</li><li>點「分享」圖示</li><li>選「加入主畫面」</li></ol><b>Android</b><ol><li>用 Chrome 開啟這一頁</li><li>點右上角的選單</li><li>選「加到主畫面」</li></ol><p>加好之後，請都從主畫面的圖示打開。</p></div></details>
@@ -161,21 +187,30 @@ const pages = {
   },
 };
 
+function weekPractice(w) {
+  const { slots, extra, level: lv } = weekLogs(w.n);
+  const row = (kind, name, l) => `<li><button type="button" class="m" ${l ? `data-edit="${l.id}"` : `data-new="${kind}"`} ${l ? 'data-done' : ''}><span class="tick">${check}</span><span>${name}<small>${l ? [dayText(l.date), ...feelList(l.after)].slice(0, 4).map(esc).join('　') : '點這裡記錄'}</small></span></button></li>`;
+  return `<section><div class="grow"><svg viewBox="-42 -42 84 84" aria-hidden="true">${flower(w.n, lv)}</svg><div><h2>這週的練習</h2><p class="soft">${LEVELS[lv]}${extra.length ? `還多陪了自己 ${extra.length} 次。` : ''}</p></div></div>
+    <ul class="moves">${slots.map(s => row(...s)).join('')}${extra.map(l => row(l.kind, KINDNAME[l.kind], l)).join('')}</ul>
+    <div class="btns"><button type="button" class="btn" data-new="${slots[0][2] ? 'self' : slots[1][2] ? 'self' : 'class'}">${slots.every(s => s[2]) ? '再記一次練習' : '記錄一次練習'}</button></div></section>`;
+}
+
 function garden() {
   const xs = [30, 74, 118, 162, 206, 250, 294, 334], ys = [128, 82, 140, 70, 118, 64, 134, 88];
   return `<svg viewBox="0 0 364 250" role="group" aria-label="八週花園"><path d="M0 214Q90 196 182 212T364 206V250H0Z" fill="#e9c9b8"/>
-    ${WEEKS.map((w, i) => { const x = xs[i], y = ys[i], on = !!S.lit[w.n], g = on ? '#8a9a6b' : '#d8c3b0';
-      return `<g data-week="${w.n}" tabindex="0" role="button" aria-label="第 ${w.n} 週 ${w.theme}，${on ? '已點亮' : '還沒點亮'}"><rect x="${x - 22}" y="${y - 36}" width="44" height="${250 - y + 36}" fill="none" pointer-events="all"/>
+    ${WEEKS.map((w, i) => { const x = xs[i], y = ys[i], lv = level(w.n), on = lv > 0, g = on ? '#8a9a6b' : '#d8c3b0';
+      return `<g data-week="${w.n}" tabindex="0" role="button" aria-label="第 ${w.n} 週 ${w.theme}，${LEVELS[lv]}"><rect x="${x - 22}" y="${y - 36}" width="44" height="${250 - y + 36}" fill="none" pointer-events="all"/>
       <path d="M${x} ${y}Q${x + (i % 2 ? 7 : -7)} ${(y + 216) / 2} ${x} 216" fill="none" stroke="${g}" stroke-width="2.4"/><path d="M${x} 190q${i % 2 ? 16 : -16} -4 ${i % 2 ? 18 : -18} -20q${i % 2 ? -16 : 16} 2 ${i % 2 ? -18 : 18} 20" fill="${g}"/>
-      <g transform="translate(${x} ${y}) scale(${on ? .74 : .6})">${flower(w.n, on)}</g><text x="${x}" y="238" text-anchor="middle" font-size="13" fill="#6b4a40">${w.theme}</text></g>`; }).join('')}</svg>`;
+      <g transform="translate(${x} ${y}) scale(${on ? .74 : .6})">${flower(w.n, lv)}</g><text x="${x}" y="238" text-anchor="middle" font-size="13" fill="#6b4a40">${w.theme}</text></g>`; }).join('')}</svg>`;
 }
 
-const stamp = id => { const d = new Date(id); return `${md(d)}（${'日一二三四五六'[d.getDay()]}）${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const feelText = f => [...f.body, ...f.mood].join('、');
+const dayText = s => { const d = day(s); return `${md(d)}（${'日一二三四五六'[d.getDay()]}）`; };
+const feelList = f => [...f.body, ...f.mood];
+const feelText = f => feelList(f).join('、');
 function logItem(l) {
-  if (l.t === 'sit') return `<article class="log"><h3>${stamp(l.id)}</h3><p>靜坐 ${l.min} 分鐘</p></article>`;
+  if (l.t === 'sit') return `<article class="log"><h3>${dayText(l.date)}</h3><p>靜坐 ${l.min} 分鐘</p></article>`;
   const b = feelText(l.before), a = feelText(l.after);
-  return `<article class="log"><h3>${stamp(l.id)}</h3>${l.moves.length ? `<p>${esc(l.moves.join('、'))}</p>` : ''}
+  return `<article class="log"><h3>${dayText(l.date)}　${KINDNAME[l.kind]}</h3><p class="small soft">第 ${l.week} 週　${W(l.week).theme}</p>${l.moves.length ? `<p>${esc(l.moves.join('、'))}</p>` : ''}
     ${b ? `<p class="small soft">練習前　${esc(b)}</p>` : ''}${a ? `<p class="small soft">練習後　${esc(a)}</p>` : ''}${l.note ? `<p>${esc(l.note)}</p>` : ''}
     <div class="acts"><button type="button" class="link" data-edit="${l.id}">修改</button><button type="button" class="link" data-del="${l.id}">刪除</button></div></article>`;
 }
@@ -220,7 +255,7 @@ function drawTime() {
   if (tab !== 'sit') return;
   const s = secs(), prog = T.state === 'idle' || T.state === 'done' ? 1 : 1 - s / (T.total * 60);
   $('#time').textContent = T.state === 'done' ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  $('#bloom').innerHTML = flower(sel, true, prog);
+  $('#bloom').innerHTML = flower(sel, 3, prog);
 }
 function drawSit() {
   drawTime();
@@ -253,7 +288,7 @@ function asText() {
   const out = ['荷爾蒙瑜伽　我的練習紀錄', ''];
   if (S.letter) out.push('【寫給自己的信】', S.letter, '');
   WEEKS.forEach(w => S.answers[w.n] && out.push(`【第 ${w.n} 週　${w.theme}】`, w.ask, S.answers[w.n], ''));
-  S.logs.forEach(l => out.push(stamp(l.id), l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
+  [...S.logs].sort(byDate).forEach(l => out.push(`${dayText(l.date)}　第 ${l.week} 週　${KINDNAME[l.kind]}`, l.moves.join('、'), feelText(l.before) && '練習前：' + feelText(l.before), feelText(l.after) && '練習後：' + feelText(l.after), l.note, ''));
   const m = S.sits.reduce((a, s) => a + s.min, 0); if (m) out.push(`靜坐共 ${m} 分鐘`);
   return out.filter((x, i) => x || out[i - 1]).join('\n');
 }
@@ -275,7 +310,7 @@ function restore(text) {
   const both = (x, y) => !x || x === y || y?.includes(x) ? y || x : !y || x.includes(y) ? x : `${x}\n\n${y}`;
   const byId = (x, y) => [...new Map([...y, ...x].map(i => [i.id, i])).values()].sort((p, q) => p.id - q.id);
   WEEKS.forEach(w => { const t = both(S.answers[w.n], b.answers[w.n]); if (t) S.answers[w.n] = t; });
-  S.lit = { ...b.lit, ...S.lit }; S.letter = both(S.letter, b.letter) || ''; S.custom = [...new Set([...S.custom, ...b.custom])];
+  S.letter = both(S.letter, b.letter) || ''; S.custom = [...new Set([...S.custom, ...b.custom])];
   S.logs = byId(S.logs, b.logs); S.sits = byId(S.sits, b.sits);
   if (save()) { render(true); toast('紀錄都回來了'); }
 }
@@ -284,21 +319,22 @@ function restore(text) {
 const flip = (a, v) => { const i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1); };
 const redraw = f => { const y = scrollY; render(); scrollTo(0, y); $(f)?.focus({ preventScroll: true }); };
 const press = (b, on) => b.setAttribute('aria-pressed', on);
+const hasContent = d => !!(d.moves.length || feelText(d.before) || feelText(d.after) || d.note.trim());
 const newDraft = () => { S.draft = { ...session(), id: null }; };
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-week]'); if (!b) return;
   const D = b.dataset;
-  if (D.go) { go(D.go); if (D.open) { const el = $('#' + D.open); el.open = true; el.scrollIntoView(); } }
+  if (D.go) { if (D.go === 'practice' && !S.draft.id && !hasContent(S.draft)) newDraft(); go(D.go); if (D.open) { const el = $('#' + D.open); el.open = true; el.scrollIntoView(); } }
   else if (D.sel) { sel = +D.sel; redraw(`[data-sel="${sel}"]`); }
   else if (D.week) { sel = +D.week; go('week'); }
-  else if (D.lit) { S.lit[D.lit] = Date.now(); if (save()) { go('garden'); toast(`第 ${D.lit} 朵花，為妳盛開`); } }
-  else if (D.unlit) { delete S.lit[D.unlit]; save(); render(); }
+  else if (D.new) { if (S.draft.id) newDraft(); Object.assign(S.draft, { kind: D.new, week: sel, date: null }); save(); go('practice'); }
+  else if (D.kind) { S.draft.kind = D.kind; save(); redraw(`[data-kind="${D.kind}"]`); }
   else if (D.feel) { const [w, k] = D.feel.split('.'), a = S.draft[w][k]; flip(a, D.v); press(b, a.includes(D.v)); save(); }
   else if (D.move) { flip(S.draft.moves, D.move); save(); redraw(`[data-move="${CSS.escape(D.move)}"]`); }
   else if (D.group) { const n = moveGroups()[D.group].items.map(i => i[0]), all = n.every(x => S.draft.moves.includes(x)); S.draft.moves = S.draft.moves.filter(x => !n.includes(x)); if (!all) S.draft.moves.push(...n); save(); redraw(`[data-group="${D.group}"]`); }
   else if (D.rm) { S.custom = S.custom.filter(x => x !== D.rm); S.draft.moves = S.draft.moves.filter(x => x !== D.rm); save(); render(); }
   else if ('savelog' in D) saveLog();
-  else if ('cancel' in D) { newDraft(); save(); go('garden'); }
+  else if ('cancel' in D) { sel = S.draft.week || sel; newDraft(); save(); go('week'); }
   else if (D.edit) { const l = S.logs.find(x => x.id === +D.edit); S.draft = { ...session(JSON.parse(JSON.stringify(l))), id: l.id }; save(); go('practice'); }
   else if (D.del) { if (D.sure) { S.logs = S.logs.filter(x => x.id !== +D.del); if (S.draft.id === +D.del) newDraft(); save(); const y = scrollY; render(); scrollTo(0, y); toast('已刪除'); } else { D.sure = 1; b.textContent = '確定刪除'; } }
   else if (D.min) { S.min = +D.min; save(); drawSit(); }
@@ -311,11 +347,11 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { const g = e.target.closest?.('g[data-week]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sel = +g.dataset.week; go('week'); } });
 function saveLog() {
   const d = S.draft;
-  if (!d.moves.length && !feelText(d.before) && !feelText(d.after) && !d.note.trim()) return toast('先點一個感受，或寫一句話');
-  const { id, ...rest } = d, old = S.logs.find(l => l.id === id);
-  if (old) Object.assign(old, rest); else S.logs.push({ ...rest, id: Date.now(), week: nowWeek() });
-  newDraft();
-  if (save()) { go('garden'); toast('收好了，謝謝妳陪伴自己'); }
+  if (!hasContent(d)) return toast('先點一個感受，或寫一句話');
+  const { id, ...rest } = { ...d, ...draftInfo() }, old = S.logs.find(l => l.id === id);
+  if (old) Object.assign(old, rest); else S.logs.push({ ...rest, id: Date.now() });
+  newDraft(); sel = rest.week;
+  if (save()) { const lv = level(sel); go('week'); toast(old ? '改好了' : lv === 3 && weekLogs(sel).extra.length ? '收好了，謝謝妳又多陪了自己一次' : lv ? `收好了。${LEVELS[lv]}` : '收好了，謝謝妳陪伴自己'); }
 }
 document.addEventListener('submit', e => {
   e.preventDefault(); const v = $('#addmove').value.trim(); if (!v) return;
@@ -327,7 +363,12 @@ document.addEventListener('input', e => {
   if (id === 'note') S.draft.note = value; else if (id === 'answer') S.answers[sel] = value; else if (id === 'letter') S.letter = value; else return;
   if (save()) { const s = $(id === 'letter' ? '#saved2' : '#saved'); if (s) s.textContent = '已存在妳的手機裡'; }
 });
-document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) e.target.files[0].text().then(restore); });
+document.addEventListener('change', e => {
+  if (e.target.id === 'date') {
+    const today = iso(new Date()); let v = e.target.value || today; if (!PREVIEW && v > today) v = today;
+    S.draft.date = v; if (!PREVIEW) S.draft.week = weekOf(v); save(); redraw('#date');
+  }
+  if (e.target.id === 'file' && e.target.files[0]) e.target.files[0].text().then(restore); });
 // 同時開兩個分頁時，以最新的紀錄為準
 addEventListener('storage', e => { if (e.key === KEY) { S = load(); if (!/TEXTAREA|INPUT/.test(document.activeElement?.tagName)) render(); } });
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (pages[h] && h !== tab) { tab = h; render(true); } });

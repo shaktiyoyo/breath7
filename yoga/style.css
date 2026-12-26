@@ -47,13 +47,15 @@ section h2{font-size:21px;margin-bottom:8px}
 .moves li{display:flex;border-bottom:1px solid var(--line)}
 .moves .m{flex:1;display:flex;align-items:center;gap:14px;border:0;background:none;text-align:left;min-height:56px;padding:6px 0}
 .moves small{display:block;color:var(--soft);font-size:14px;line-height:1.5}
+.grow{display:flex;align-items:center;gap:16px}.grow svg{width:92px;flex:none}.grow h2{margin-bottom:2px}
 .ghead{display:flex;justify-content:space-between;align-items:center;margin-top:18px;min-height:44px}.ghead h3{font-size:17px;color:var(--rose)}
 .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid #d9b98f;display:grid;place-items:center;color:transparent}
 .tick svg{width:18px}
-[aria-pressed=true] .tick{background:var(--rose);border-color:var(--rose);color:#fff}
+[aria-pressed=true] .tick,[data-done] .tick{background:var(--rose);border-color:var(--rose);color:#fff}
 .x{border:0;background:none;color:var(--soft);width:44px;font-size:14px}
 .add{display:flex;gap:8px;margin-top:14px}
 .add button{flex:none;border:1.5px solid #d9a9ab;background:none;color:var(--rose);border-radius:14px;padding:0 18px;min-height:48px}
+input[type=date]{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:10px 14px;min-height:48px;display:block;margin-top:6px}
 input[type=text],textarea{width:100%;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;min-height:48px}
 textarea{min-height:132px;resize:vertical;line-height:1.9;display:block;margin-top:10px}
 ::placeholder{color:#a08982}
