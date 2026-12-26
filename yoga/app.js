@@ -98,15 +98,17 @@ const pages = {
   },
 
   practice() {
-    const d = S.draft, w = W(PREVIEW ? sel : nowWeek());
-    const list = [...new Set([...(isOpen(w) ? w.moves : []), ...COMMON_MOVES, ...S.custom, ...d.moves])];
+    const d = S.draft, known = MOVES.flatMap(g => g.items.map(i => i[0]));
+    const own = [...new Set([...S.custom, ...d.moves])].filter(m => !known.includes(m));
+    const item = ([m, tip]) => `<li><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
+    const group = (g, i) => `<div class="ghead"><h3>${g.title}</h3>${g.items.length && i >= 0 ? `<button type="button" class="link" data-group="${i}" aria-label="${g.title}全部勾選">${g.items.every(x => d.moves.includes(x[0])) ? '全部取消' : '全部勾選'}</button>` : ''}</div><ul class="moves">${g.items.map(item).join('')}</ul>`;
     const feelings = (when, title) => `<section><h2>${title}</h2>
       <p class="lab" id="l-${when}-b">身體</p><div class="chips" role="group" aria-labelledby="l-${when}-b">${BODY.map(x => chip(when, 'body', x)).join('')}</div>
       <p class="lab" id="l-${when}-m">心情</p><div class="chips" role="group" aria-labelledby="l-${when}-m">${MOOD.map(x => chip(when, 'mood', x)).join('')}</div></section>`;
     const chip = (when, k, x) => `<button type="button" data-feel="${when}.${k}" data-v="${x}" aria-pressed="${d[when][k].includes(x)}">${x}</button>`;
     return `<div class="pad top"><header class="head"><h1>${d.id ? '修改這次練習' : '今天的練習'}</h1><p>${d.id ? stamp(d.id) : '點一點，寫一句，就很好。'}</p></header>
       ${feelings('before', '練習前，我感覺')}
-      <section><h2>今天練習了</h2><ul class="moves">${list.map(m => `<li><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`).join('')}</ul>
+      <section><h2>今天練習了</h2>${MOVES.map(group).join('')}${own.length ? group({ title: '我加入的動作', items: own.map(m => [m]) }, -1) : ''}
       <form class="add" id="addform"><input type="text" id="addmove" maxlength="30" aria-label="加入動作名稱" placeholder="加入我練習的動作" enterkeyhint="done"><button>加入</button></form></section>
       ${feelings('after', '練習後，我感覺')}
       <section><h2><label for="note">練習心得</label></h2><textarea id="note" placeholder="今天，身體想對我說的話">${esc(d.note)}</textarea></section>
@@ -273,18 +275,20 @@ function restore(text) {
 
 /* ---------- 操作 ---------- */
 const flip = (a, v) => { const i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1); };
+const redraw = f => { const y = scrollY; render(); scrollTo(0, y); $(f)?.focus({ preventScroll: true }); };
 const press = (b, on) => b.setAttribute('aria-pressed', on);
 const newDraft = () => { S.draft = { ...session(), id: null }; };
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-week]'); if (!b) return;
   const D = b.dataset;
   if (D.go) { go(D.go); if (D.open) { const el = $('#' + D.open); el.open = true; el.scrollIntoView(); } }
-  else if (D.sel) { sel = +D.sel; const y = scrollY; render(); scrollTo(0, y); $(`[data-sel="${sel}"]`).focus({ preventScroll: true }); }
+  else if (D.sel) { sel = +D.sel; redraw(`[data-sel="${sel}"]`); }
   else if (D.week) { sel = +D.week; go('week'); }
   else if (D.lit) { S.lit[D.lit] = Date.now(); if (save()) { go('garden'); toast(`第 ${D.lit} 朵花，為妳盛開`); } }
   else if (D.unlit) { delete S.lit[D.unlit]; save(); render(); }
   else if (D.feel) { const [w, k] = D.feel.split('.'), a = S.draft[w][k]; flip(a, D.v); press(b, a.includes(D.v)); save(); }
-  else if (D.move) { flip(S.draft.moves, D.move); press(b, S.draft.moves.includes(D.move)); save(); }
+  else if (D.move) { flip(S.draft.moves, D.move); save(); redraw(`[data-move="${CSS.escape(D.move)}"]`); }
+  else if (D.group) { const n = MOVES[D.group].items.map(i => i[0]), all = n.every(x => S.draft.moves.includes(x)); S.draft.moves = S.draft.moves.filter(x => !n.includes(x)); if (!all) S.draft.moves.push(...n); save(); redraw(`[data-group="${D.group}"]`); }
   else if (D.rm) { S.custom = S.custom.filter(x => x !== D.rm); S.draft.moves = S.draft.moves.filter(x => x !== D.rm); save(); render(); }
   else if ('savelog' in D) saveLog();
   else if ('cancel' in D) { newDraft(); save(); go('garden'); }

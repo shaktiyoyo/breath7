@@ -46,6 +46,8 @@ section h2{font-size:21px;margin-bottom:8px}
 .moves{list-style:none;margin:8px 0 0;padding:0}
 .moves li{display:flex;border-bottom:1px solid var(--line)}
 .moves .m{flex:1;display:flex;align-items:center;gap:14px;border:0;background:none;text-align:left;min-height:56px;padding:6px 0}
+.moves small{display:block;color:var(--soft);font-size:14px;line-height:1.5}
+.ghead{display:flex;justify-content:space-between;align-items:center;margin-top:18px;min-height:44px}.ghead h3{font-size:17px;color:var(--rose)}
 .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid #d9b98f;display:grid;place-items:center;color:transparent}
 .tick svg{width:18px}
 [aria-pressed=true] .tick{background:var(--rose);border-color:var(--rose);color:#fff}
