@@ -168,7 +168,7 @@ const pages = {
       <svg class="bloom" viewBox="-46 -46 92 92" aria-hidden="true" id="bloom"></svg>
       <div class="time" id="time" role="timer"></div>
       <div id="sitctl"></div>
-      <p class="small soft" style="margin-top:22px">開始與結束時會有輕輕的鐘聲，請打開手機音量。</p></div>`;
+      <p class="small soft" style="margin-top:22px">開始與結束時會有頌缽聲，請打開手機音量。</p></div>`;
   },
 
   garden() {
@@ -248,15 +248,20 @@ function go(t) { tab = t; render(true); try { history.replaceState(null, '', '#'
 
 /* ---------- 冥想計時器 ---------- */
 const T = { state: 'idle', left: 0, end: 0, total: 0, tick: null, lock: null, audio: null };
-// 整段靜坐是同一個音檔：開始的鐘聲、中間、結束的鐘聲。這樣手機鎖屏後，系統仍會把它播完。
+// 整段靜坐是同一個音檔：開始的頌缽、完全無聲的中間、結束的頌缽。這樣手機鎖屏後，系統仍會把它播完。
 const RATE = 8000;
-const pcm = (sec, f) => Int16Array.from({ length: sec * RATE }, (_, i) => f(i / RATE) * 32767);
+// 頌缽：每個泛音由兩個極接近的音組成，聽起來會緩緩起伏；低音留得最久
+const BOWL = [[262, .26, 5.5, .7], [709, .2, 3.6, 1.1], [1329, .09, 2, 1.6], [2090, .04, 1, 2.3]]; // 頻率、音量、餘音秒數、起伏
+const BOWL_SEC = 20;
+function bowl() {
+  return Int16Array.from({ length: BOWL_SEC * RATE }, (_, i) => {
+    const t = i / RATE, fade = Math.min(1, t / .012, (BOWL_SEC - t) / 3);
+    return 32767 * fade * BOWL.reduce((s, [f, g, d, beat]) => s + g * Math.exp(-t / d) * (.6 * Math.sin(2 * Math.PI * f * t) + .4 * Math.sin(2 * Math.PI * (f + beat) * t)), 0);
+  });
+}
 function track(min) {
-  const partials = [[196, .3, 7], [392.6, .17, 5], [587, .1, 4], [823, .05, 2.5]];
-  const bell = pcm(8, t => partials.reduce((s, [f, g, len]) => s + g * Math.min(1, t / .02) * Math.exp(-7 * t / len) * Math.sin(2 * Math.PI * f * t), 0));
-  // 中間留一點聽不見的底噪，避免手機把它當成沒有聲音而停掉
-  const hush = pcm(4, () => (Math.random() - .5) * .0016);
-  const parts = [bell, ...Array(min * 15 - 2).fill(hush), bell];
+  const ring = bowl(), quiet = new Int16Array(20 * RATE); // 中間完全無聲
+  const parts = [ring, ...Array(min * 3 - 1).fill(quiet), ring];
   const size = parts.reduce((s, p) => s + p.byteLength, 0), h = new DataView(new ArrayBuffer(44));
   const str = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
   str(0, 'RIFF'); h.setUint32(4, 36 + size, true); str(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
