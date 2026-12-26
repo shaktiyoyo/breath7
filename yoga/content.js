@@ -25,7 +25,7 @@ const WEEKS = [
       ['抗壓練習', '轉化咒語'],
     ],
     tips: { '動態倒劍式、踏腳式雨刷式': 'V字加骨盆底練習' },
-    poses: [['三塑練習']],
+    poses: [['三塑身練習']],
     sutra: '鬆開用力，融入無邊的遼闊。', ref: '《瑜伽經》2.47', sans: 'prayatna-śaithilyānanta-samāpattibhyām',
     ask: '生活裡，有哪一件事，妳可以少用一點力氣？' },
   { n: 4, date: '2027-01-27', theme: '溫暖', sub: '點亮能量', calm: [],
