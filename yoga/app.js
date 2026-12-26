@@ -44,6 +44,13 @@ const nowWeek = () => Math.max(1, ...WEEKS.filter(w => Date.now() >= day(w.date)
 const inBreak = () => { const b = day(BREAK.date), next = WEEKS.find(w => day(w.date) > b); return Date.now() >= b && Date.now() < day(next.date); };
 const W = n => WEEKS[n - 1];
 
+// 靜心這一組隨週次更換；修改舊紀錄時，顯示當時那一週的內容
+function moveGroups() {
+  const old = S.logs.find(l => l.id === S.draft.id), w = W(old?.week || (PREVIEW ? sel : nowWeek())) || W(1);
+  const own = isOpen(w) && w.calm.length;
+  return [...MOVES, { title: own ? `第 ${w.n} 週的靜心` : '靜心', items: own ? w.calm : CALM }];
+}
+
 let tab = 'week', sel = nowWeek();
 
 /* ---------- 花：每週一種 ---------- */
@@ -98,7 +105,7 @@ const pages = {
   },
 
   practice() {
-    const d = S.draft, known = MOVES.flatMap(g => g.items.map(i => i[0]));
+    const d = S.draft, groups = moveGroups(), known = groups.flatMap(g => g.items.map(i => i[0]));
     const own = [...new Set([...S.custom, ...d.moves])].filter(m => !known.includes(m));
     const item = ([m, tip]) => `<li><button type="button" class="m" data-move="${esc(m)}" aria-pressed="${d.moves.includes(m)}"><span class="tick">${check}</span><span>${esc(m)}${tip ? `<small>${esc(tip)}</small>` : ''}</span></button>${S.custom.includes(m) ? `<button type="button" class="x" data-rm="${esc(m)}" aria-label="移除 ${esc(m)}">移除</button>` : ''}</li>`;
     const group = (g, i) => `<div class="ghead"><h3>${g.title}</h3>${g.items.length && i >= 0 ? `<button type="button" class="link" data-group="${i}" aria-label="${g.title}全部勾選">${g.items.every(x => d.moves.includes(x[0])) ? '全部取消' : '全部勾選'}</button>` : ''}</div><ul class="moves">${g.items.map(item).join('')}</ul>`;
@@ -108,7 +115,7 @@ const pages = {
     const chip = (when, k, x) => `<button type="button" data-feel="${when}.${k}" data-v="${x}" aria-pressed="${d[when][k].includes(x)}">${x}</button>`;
     return `<div class="pad top"><header class="head"><h1>${d.id ? '修改這次練習' : '今天的練習'}</h1><p>${d.id ? stamp(d.id) : '點一點，寫一句，就很好。'}</p></header>
       ${feelings('before', '練習前，我感覺')}
-      <section><h2>今天練習了</h2>${MOVES.map(group).join('')}${own.length ? group({ title: '我加入的動作', items: own.map(m => [m]) }, -1) : ''}
+      <section><h2>今天練習了</h2>${groups.map(group).join('')}${own.length ? group({ title: '我加入的動作', items: own.map(m => [m]) }, -1) : ''}
       <form class="add" id="addform"><input type="text" id="addmove" maxlength="30" aria-label="加入動作名稱" placeholder="加入我練習的動作" enterkeyhint="done"><button>加入</button></form></section>
       ${feelings('after', '練習後，我感覺')}
       <section><h2><label for="note">練習心得</label></h2><textarea id="note" placeholder="今天，身體想對我說的話">${esc(d.note)}</textarea></section>
@@ -288,7 +295,7 @@ document.addEventListener('click', e => {
   else if (D.unlit) { delete S.lit[D.unlit]; save(); render(); }
   else if (D.feel) { const [w, k] = D.feel.split('.'), a = S.draft[w][k]; flip(a, D.v); press(b, a.includes(D.v)); save(); }
   else if (D.move) { flip(S.draft.moves, D.move); save(); redraw(`[data-move="${CSS.escape(D.move)}"]`); }
-  else if (D.group) { const n = MOVES[D.group].items.map(i => i[0]), all = n.every(x => S.draft.moves.includes(x)); S.draft.moves = S.draft.moves.filter(x => !n.includes(x)); if (!all) S.draft.moves.push(...n); save(); redraw(`[data-group="${D.group}"]`); }
+  else if (D.group) { const n = moveGroups()[D.group].items.map(i => i[0]), all = n.every(x => S.draft.moves.includes(x)); S.draft.moves = S.draft.moves.filter(x => !n.includes(x)); if (!all) S.draft.moves.push(...n); save(); redraw(`[data-group="${D.group}"]`); }
   else if (D.rm) { S.custom = S.custom.filter(x => x !== D.rm); S.draft.moves = S.draft.moves.filter(x => x !== D.rm); save(); render(); }
   else if ('savelog' in D) saveLog();
   else if ('cancel' in D) { newDraft(); save(); go('garden'); }
