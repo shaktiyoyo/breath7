@@ -69,7 +69,7 @@ input:focus,textarea:focus{outline:0;border-color:#d98f98;box-shadow:0 0 0 3px #
 .sit .bloom{width:min(74vw,300px);margin:12px auto 0;display:block}
 .time{font:500 64px/1.1 'Noto Serif TC',serif;font-variant-numeric:tabular-nums}
 .mins{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px}
-.mins button{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--line);background:#fff}
+.mins button{min-height:52px;padding:0 20px;border-radius:99px;border:1.5px solid var(--line);background:#fff}
 .mins [aria-pressed=true]{background:#f6d5d3;border-color:#d98f98;color:#7d3342;font-weight:500}
 
 .garden{background:linear-gradient(#fde9e2,#fff6f1 78%);margin-top:18px}

@@ -29,7 +29,7 @@ function clean(raw) {
     custom: strs(raw.custom), draft: { ...session(d), id: Number.isFinite(d.id) ? d.id : null },
     logs: arr(raw.logs).filter(l => l && Number.isFinite(l.id)).map(l => { const s = session(l); return { ...s, id: l.id, kind: s.kind || 'self', week: s.week || 1, date: s.date || iso(new Date(l.id)) }; }),
     sits: arr(raw.sits).filter(s => s && Number.isFinite(s.id) && s.min > 0).map(s => ({ id: s.id, min: Number(s.min) })),
-    min: raw.min > 0 ? Number(raw.min) : 5,
+    min: MINS.includes(raw.min) ? raw.min : MINS[0],
   };
 }
 function load() { try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return clean(null); } }
@@ -292,7 +292,7 @@ function drawSit() {
   drawTime();
   $('#sitsub').textContent = { idle: '選一段時間，陪自己坐下來。', run: '花會隨著時間，慢慢打開。', pause: '沒關係，停一下。', done: `謝謝妳，為自己坐了 ${T.total} 分鐘。` }[T.state];
   $('#sitctl').innerHTML = {
-    idle: () => `<div class="mins" role="group" aria-label="選擇分鐘">${[3, 5, 10, 15, 20, 30].map(m => `<button type="button" data-min="${m}" aria-pressed="${m === S.min}" aria-label="${m} 分鐘">${m}</button>`).join('')}</div><p class="small soft">分鐘</p><div class="btns"><button type="button" class="btn" data-t="start">開始</button></div>`,
+    idle: () => `<div class="mins" role="group" aria-label="選擇分鐘">${MINS.map(m => `<button type="button" data-min="${m}" aria-pressed="${m === S.min}" >${m} 分鐘</button>`).join('')}</div><div class="btns"><button type="button" class="btn" data-t="start">開始</button></div>`,
     run: () => '<div class="btns"><button type="button" class="btn line" data-t="pause">暫停</button><button type="button" class="link" data-t="stop">先到這裡</button></div>',
     pause: () => '<div class="btns"><button type="button" class="btn" data-t="resume">繼續</button><button type="button" class="link" data-t="stop">先到這裡</button></div>',
     done: () => '<div class="btns"><button type="button" class="btn" data-go="practice">記下現在的感受</button><button type="button" class="link" data-t="reset">再坐一次</button></div>',
